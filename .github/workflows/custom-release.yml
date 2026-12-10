@@ -109,7 +109,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y python3-pil
           python3 tools/test-desktop-bridge.py
-          dotnet test agent/PhoneBox.Agent.Tests --filter 'FullyQualifiedName~Pairing|FullyQualifiedName~RemoteDesktop' --nologo
+          python3 tools/test-virtual-monitor.py
+          dotnet test agent/PhoneBox.Agent.Tests --filter 'FullyQualifiedName~Pairing|FullyQualifiedName~RemoteDesktop|FullyQualifiedName~VirtualMonitor' --nologo
           dotnet publish agent/PhoneBox.Agent -c Release -f net10.0 -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:Version="$VERSION" -o out --nologo
           (cd out && zip -q -r "../dist/custom-update/PhoneBoxAgent-$VERSION-linux-x64.zip" .)
           cd dist/custom-update

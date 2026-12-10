@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace PhoneBox.Agent;
 
 /// <summary>On-demand desktop snapshots and bounded input through the existing paired TLS API.</summary>
-public sealed class RemoteDesktop(ConfigStore config)
+public sealed class RemoteDesktop(ConfigStore config, VirtualMonitorSessions sessions)
 {
     public const string WidgetType = "remote-desktop";
     private readonly SemaphoreSlim capture = new(1, 1), input = new(1, 1);
@@ -14,6 +14,7 @@ public sealed class RemoteDesktop(ConfigStore config)
     private string pictureMime = "image/jpeg", pictureQuality = "";
     private string? pictureScreen;
     private long pictureAt;
+    private long? pictureGeneration;
     private JsonElement? inputScreens;
     private long inputScreensAt;
     private static readonly Lazy<string> Script = new(() =>
@@ -78,33 +79,34 @@ public sealed class RemoteDesktop(ConfigStore config)
             return Results.Json(new { supported = true, screens = state.GetProperty("screens"),
                 extensionAvailable = state.GetProperty("extensionAvailable").GetBoolean(),
                 virtualAvailable = state.GetProperty("virtualAvailable").GetBoolean(), virtualActive = state.GetProperty("virtualActive").GetBoolean(),
-                videoAvailable = ToolProcess.Find("gst-launch-1.0") is not null,
+                sessions = new { version = 1, maxSessions = 2, extendEnabled = config.Get().Pages.Any(p => p.Id == page && new AgentConfig { Pages = [p] }.Widgets(true).Any(w => w.Id == widget && w.Bool("allowVirtualMonitor") == true)), evdiPrepared = File.Exists("/sys/module/evdi/version") },
+                videoAvailable = ToolProcess.Find("gst-launch-1.0") is not null, h264Available = ToolProcess.Find("ffmpeg") is not null,
                 canControl = Xdo is not null && Allowed(config.Get(), page, widget, control: true) });
         }
         catch (Exception ex) when (ex is IOException or TimeoutException or JsonException)
         { return Results.Json(new { supported = false, error = "Desktop capture is unavailable. Check X11 and Python Pillow." }); }
     }
 
-    private async Task<IResult> Frame(string page, string widget, string screen, string? quality, HttpContext ctx)
+    private async Task<IResult> Frame(string page, string widget, string screen, string? quality, string? session, long? generation, HttpContext ctx)
     {
         quality ??= "balanced";
         ctx.Response.Headers.CacheControl = "no-store";
         if (!ValidQuality(quality)) return Results.BadRequest();
-        if (!Allowed(config.Get(), page, widget)) return Denied();
+        if (!Allowed(config.Get(), page, widget) || !sessions.Authorize(session, generation, ctx.Request.Headers[VirtualMonitorSessions.Header], page, widget, screen)) return Denied();
         if (!Supported || screen.Length > 100) return Results.BadRequest();
         if (!await capture.WaitAsync(0, ctx.RequestAborted)) return Results.StatusCode(429);
         try
         {
             var now = Environment.TickCount64;
-            if (picture is null || pictureScreen != screen || pictureQuality != quality || now - pictureAt > 80)
+            if (picture is null || pictureScreen != screen || pictureQuality != quality || pictureGeneration != generation || now - pictureAt > 80)
             {
                 var frame = await Helper(new { action = "frame", screen, quality }, ctx.RequestAborted);
                 picture = Convert.FromBase64String(frame.GetProperty("jpeg").GetString()!);
-                pictureScreen = screen; pictureAt = now; pictureQuality = quality;
+                pictureScreen = screen; pictureAt = now; pictureQuality = quality; pictureGeneration = generation;
                 pictureMime = frame.TryGetProperty("mime", out var mime) && mime.GetString() == "image/png" ? "image/png" : "image/jpeg";
             }
             // A local settings change while capture ran revokes access to the resulting picture as well.
-            if (!Allowed(config.Get(), page, widget)) { picture = null; return Denied(); }
+            if (!Allowed(config.Get(), page, widget) || !sessions.Authorize(session, generation, ctx.Request.Headers[VirtualMonitorSessions.Header], page, widget, screen)) { picture = null; return Denied(); }
             return Results.Bytes(picture, pictureMime);
         }
         catch (Exception ex) when (ex is IOException or TimeoutException or JsonException or FormatException)
@@ -112,17 +114,19 @@ public sealed class RemoteDesktop(ConfigStore config)
         finally { capture.Release(); }
     }
 
-    private async Task<IResult> Input(string page, string widget, DesktopInput value, CancellationToken ct)
+    private async Task<IResult> Input(string page, string widget, DesktopInput value, HttpContext ctx, CancellationToken ct)
     {
-        if (!Allowed(config.Get(), page, widget, control: true)) return Denied();
+        if (!Allowed(config.Get(), page, widget, control: true) || !sessions.Authorize(value.Session, value.Generation, ctx.Request.Headers[VirtualMonitorSessions.Header], page, widget, value.Screen ?? "")) return Denied();
+        if (value.Session is not null && value.Action is "extend" or "stop-extension" or "display-settings") return Results.BadRequest();
         if (!Supported || !ValidInput(value)) return Results.BadRequest(new { error = "Unsupported input" });
         if (!await input.WaitAsync(0, ct)) return Results.StatusCode(429);
         try
         {
+            using var topology = await sessions.EnterTopology(ct);
             var args = new List<string>();
             if (value.Action is "extend" or "stop-extension")
             {
-                if (!Allowed(config.Get(), page, widget, control: true)) return Denied();
+                if (!Allowed(config.Get(), page, widget, control: true) || !sessions.Authorize(value.Session, value.Generation, ctx.Request.Headers[VirtualMonitorSessions.Header], page, widget, value.Screen ?? "")) return Denied();
                 await Helper(new { action = value.Action }, ct);
                 return Results.Ok(new { ok = true });
             }
@@ -146,6 +150,8 @@ public sealed class RemoteDesktop(ConfigStore config)
                         inputScreens = state.GetProperty("screens").Clone(); inputScreensAt = now;
                     }
                     var monitor = inputScreens.Value.EnumerateArray().FirstOrDefault(s => s.GetProperty("id").GetString() == value.Screen);
+                    if (value.Session is not null && sessions.Rectangle(value.Session) is { } rect)
+                        monitor = JsonSerializer.SerializeToElement(rect, new JsonSerializerOptions(JsonSerializerDefaults.Web));
                     if (monitor.ValueKind != JsonValueKind.Object) return Results.BadRequest(new { error = "Unknown display" });
                     var x = monitor.GetProperty("x").GetInt32() + (int)Math.Round(value.X!.Value * (monitor.GetProperty("width").GetInt32() - 1));
                     var y = monitor.GetProperty("y").GetInt32() + (int)Math.Round(value.Y!.Value * (monitor.GetProperty("height").GetInt32() - 1));
@@ -168,7 +174,8 @@ public sealed class RemoteDesktop(ConfigStore config)
                 case "key": args.AddRange(["key", "--clearmodifiers", Keys[value.Key!]]); break;
                 case "text": args.AddRange(["type", "--clearmodifiers", "--delay", "1", "--file", "-"]); break;
             }
-            if (!Allowed(config.Get(), page, widget, control: true)) return Denied();
+            if (!Allowed(config.Get(), page, widget, control: true) || !sessions.Authorize(value.Session, value.Generation, ctx.Request.Headers[VirtualMonitorSessions.Header], page, widget, value.Screen ?? "")) return Denied();
+            if (!sessions.AcceptInput(value.Session, value.Seq)) return Results.Json(new { error = "stale_input" }, statusCode: 409);
             var command = new ProcessStartInfo(tool);
             foreach (var arg in args) command.ArgumentList.Add(arg);
             ToolProcess.Result result;
@@ -199,12 +206,13 @@ public sealed class RemoteDesktop(ConfigStore config)
         return (Math.Max(2, (int)(width * scale) / 2 * 2), Math.Max(2, (int)(height * scale) / 2 * 2), quality == "sharp" ? 12000000 : quality == "balanced" ? 6000000 : 2500000);
     }
 
-    private async Task Video(string page, string widget, string screen, string? quality, int? fps, HttpContext ctx)
+    private async Task Video(string page, string widget, string screen, string? quality, int? fps, string? codec, string? encoder, string? session, long? generation, HttpContext ctx)
     {
-        quality ??= "sharp"; fps ??= 30;
+        quality ??= "sharp"; fps ??= 30; codec ??= "vp8"; encoder ??= "auto";
+        if (!DesktopEncoding.Valid(codec, encoder)) { ctx.Response.StatusCode = 400; return; }
         ctx.Response.Headers.CacheControl = "no-store";
-        if (!Allowed(config.Get(), page, widget)) { await Denied().ExecuteAsync(ctx); return; }
-        var tool = ToolProcess.Find("gst-launch-1.0");
+        if (!Allowed(config.Get(), page, widget) || !sessions.Authorize(session, generation, ctx.Request.Headers[VirtualMonitorSessions.Header], page, widget, screen)) { await Denied().ExecuteAsync(ctx); return; }
+        var tool = ToolProcess.Find(codec == "h264" ? "ffmpeg" : "gst-launch-1.0");
         if (!Supported || tool is null) { ctx.Response.StatusCode = 503; return; }
         if (!ValidQuality(quality) || fps is not (15 or 30) || screen.Length > 100) { ctx.Response.StatusCode = 400; return; }
         if (!await encoders.WaitAsync(0, ctx.RequestAborted)) { ctx.Response.StatusCode = 429; return; }
@@ -228,6 +236,7 @@ public sealed class RemoteDesktop(ConfigStore config)
                 "!", "videoconvert", "!", "videoscale", "!", "video/x-raw,width=" + N(size.Width) + ",height=" + N(size.Height),
                 "!", "vp8enc", "deadline=1", "cpu-used=8", "threads=4", "target-bitrate=" + N(size.Bitrate), "keyframe-max-dist=" + N(fps.Value / 2),
                 "!", "webmmux", "streamable=true", "min-cluster-duration=100000000", "max-cluster-duration=200000000", "!", "fdsink", "fd=1", "sync=false" };
+            if (codec == "h264") args = DesktopEncoding.H264Arguments(new(screen, width, height, x, y), size.Width, size.Height, fps.Value, size.Bitrate, encoder, Environment.GetEnvironmentVariable("DISPLAY") ?? "");
             foreach (var arg in args) start.ArgumentList.Add(arg);
             process = Process.Start(start) ?? throw new IOException("Video encoder unavailable");
             // Drain diagnostics without retaining or logging desktop data or environment.
@@ -237,7 +246,7 @@ public sealed class RemoteDesktop(ConfigStore config)
                 try {
                     while (!lifetime.IsCancellationRequested) {
                         await Task.Delay(250, lifetime.Token);
-                        if (!Allowed(config.Get(), page, widget)) { lifetime.Cancel(); break; }
+                        if (!Allowed(config.Get(), page, widget) || !sessions.Authorize(session, generation, ctx.Request.Headers[VirtualMonitorSessions.Header], page, widget, screen)) { lifetime.Cancel(); break; }
                         if (++tick % 8 == 0) {
                             var current = await Helper(new { action = "status" }, lifetime.Token);
                             var same = current.GetProperty("screens").EnumerateArray().Any(s => s.GetRawText() == monitor.GetRawText());
@@ -246,13 +255,13 @@ public sealed class RemoteDesktop(ConfigStore config)
                     }
                 } catch (Exception ex) when (ex is IOException or TimeoutException or JsonException or OperationCanceledException) { lifetime.Cancel(); }
             }, lifetime.Token);
-            ctx.Response.ContentType = "video/webm";
+            ctx.Response.ContentType = codec == "h264" ? "video/mp4" : "video/webm";
             var buffer = new byte[65536];
             while (!lifetime.IsCancellationRequested)
             {
                 var count = await process.StandardOutput.BaseStream.ReadAsync(buffer, lifetime.Token).AsTask().WaitAsync(TimeSpan.FromSeconds(10), lifetime.Token);
                 if (count == 0) { if (!ctx.Response.HasStarted) ctx.Response.StatusCode = 503; break; }
-                if (!Allowed(config.Get(), page, widget)) break;
+                if (!Allowed(config.Get(), page, widget) || !sessions.Authorize(session, generation, ctx.Request.Headers[VirtualMonitorSessions.Header], page, widget, screen)) break;
                 await ctx.Response.Body.WriteAsync(buffer.AsMemory(0, count), lifetime.Token);
                 await ctx.Response.Body.FlushAsync(lifetime.Token);
             }
@@ -277,11 +286,12 @@ public sealed class RemoteDesktop(ConfigStore config)
     public static void Map(WebApplication app)
     {
         app.MapGet("/api/desktop/status", (string page, string widget, RemoteDesktop service, CancellationToken ct) => service.Status(page, widget, ct));
-        app.MapGet("/api/desktop/frame", (string page, string widget, string screen, string? quality, RemoteDesktop service, HttpContext ctx) => service.Frame(page, widget, screen, quality, ctx));
-        app.MapGet("/api/desktop/stream", (string page, string widget, string screen, string? quality, int? fps, RemoteDesktop service, HttpContext ctx) => service.Video(page, widget, screen, quality, fps, ctx));
-        app.MapPost("/api/desktop/input", (string page, string widget, DesktopInput value, RemoteDesktop service, CancellationToken ct) => service.Input(page, widget, value, ct));
+        app.MapGet("/api/desktop/frame", (string page, string widget, string screen, string? quality, string? session, long? generation, RemoteDesktop service, HttpContext ctx) => service.Frame(page, widget, screen, quality, session, generation, ctx));
+        app.MapGet("/api/desktop/stream", (string page, string widget, string screen, string? quality, int? fps, string? codec, string? encoder, string? session, long? generation, RemoteDesktop service, HttpContext ctx) => service.Video(page, widget, screen, quality, fps, codec, encoder, session, generation, ctx));
+        app.MapPost("/api/desktop/session", (string page, string widget, MonitorRequest request, VirtualMonitorSessions service, HttpContext ctx) => service.Control(page, widget, request, ctx));
+        app.MapPost("/api/desktop/input", (string page, string widget, DesktopInput value, RemoteDesktop service, HttpContext ctx, CancellationToken ct) => service.Input(page, widget, value, ctx, ct));
     }
 }
 
 public sealed record DesktopInput(string Action, string? Screen = null, double? X = null, double? Y = null,
-    int? Delta = null, string? Key = null, string? Text = null, double? EndX = null, double? EndY = null);
+    int? Delta = null, string? Key = null, string? Text = null, double? EndX = null, double? EndY = null, string? Session = null, long? Generation = null, long? Seq = null);

@@ -1,4 +1,5 @@
 import { API, PANEL_HEADERS, api, curPage, pages, h, tp } from '../main.js';
+import { DesktopSession } from './desktop-session.js';
 import { W } from '../registry.js';
 import { desktopVideoSupported, streamDesktopVideo } from './desktop-video.js';
 
@@ -27,6 +28,7 @@ W['remote-desktop'] = {
     const toolbar = h('div', 'rd-toolbar');
     const cursor = h('div', 'rd-cursor'); cursor.hidden = true; stage.append(cursor);
     let inputMode = 'view', pointer = { x: .5, y: .5 }, pendingMove = null, moveBusy = false, moveTimer = 0;
+    let sessionCapable = false, connecting = false;
     let videoCapable = false, videoBusy = false, videoActive = false, videoFailed = false;
     let refreshMs = 160, lastTap = 0, inputEpoch = 0, inputChain = Promise.resolve();
     const inputSelect = h('select', 'rd-input-mode'); inputSelect.setAttribute('aria-label', tp('Input mode'));
@@ -45,20 +47,37 @@ W['remote-desktop'] = {
       const element = h('button', 'rd-button', tp(label)); element.type = 'button';
       element.addEventListener('click', fn); parent.append(element); return element;
     };
+    const chooseSessionScreen = state => {
+      const rect = state.rectangle; screenSizes.set(rect.id, rect);
+      if (![...display.options].some(option => option.value === rect.id)) { const option = h('option', '', `${rect.id} · ${rect.width} × ${rect.height}`); option.value = rect.id; display.append(option); }
+      display.value = rect.id;
+    };
+    const session = new DesktopSession(`${API}/desktop/session?${query}`, PANEL_HEADERS, state => {
+      chooseSessionScreen(state); inputEpoch++; touches.clear(); startPoint = null; control = false; inputMode = 'view'; restartMedia(); paint();
+    }, () => { stop(); say(tp('The monitor session expired. Connect again.')); });
     const clearImage = () => {
       image.removeAttribute('src'); video.pause(); video.hidden = true; videoActive = false; image.hidden = false; placeholder.hidden = running;
       if (currentUrl) URL.revokeObjectURL(currentUrl);
       currentUrl = '';
     };
     const stop = () => {
-      inputEpoch++; running = false; control = false; inputMode = 'view'; epoch++; pendingMove = null; clearTimeout(moveTimer); settings.hidden = keyboard.hidden = true; if (expanded) resizeView(false);
+      session.close(); inputEpoch++; running = false; control = false; inputMode = 'view'; epoch++; pendingMove = null; clearTimeout(moveTimer); settings.hidden = keyboard.hidden = true; if (expanded) resizeView(false);
       clearTimeout(timer); timer = 0; if (controller) controller.abort();
       startPoint = null; touches.clear(); gesture = null; multiTouch = false; clearImage(); paint();
     };
-    const start = button('Start desktop view', () => {
+    const start = button('Start desktop view', async () => {
       if (running) { stop(); return; }
-      if (!display.value) { say(tp('No display is available. Refresh the display list.')); return; }
-      running = true; resizeView(true); paint(); poll();
+      if (connecting) return;
+      if (!display.value && monitorMode.value !== 'extend') { say(tp('No display is available. Refresh the display list.')); return; }
+      connecting = true; start.disabled = true;
+      try {
+        if (sessionCapable) {
+          const state = await session.open({ mode: monitorMode.value, screen: display.value, ...monitorSettings() });
+          await load(); chooseSessionScreen(state);
+        } else if (monitorMode.value === 'extend') throw new Error('session_backend_required');
+        running = true; resizeView(true); paint(); poll();
+      } catch (_) { await session.close(); say(tp('The monitor backend is unavailable. Prepare it on the laptop first.')); }
+      finally { connecting = false; start.disabled = false; }
     }, placeholder);
     const toggle = button('Stop desktop view', () => { stop(); }, top);
     inputSelect.addEventListener('change', () => {
@@ -76,6 +95,9 @@ W['remote-desktop'] = {
       for (const option of inputSelect.options) option.disabled = option.value !== 'view' && !canControl;
       inputSelect.disabled = !running;
       cursor.hidden = !(running && control && inputMode === 'trackpad');
+      monitorPanel.hidden = !session.state?.owned;
+      monitorMode.disabled = running || connecting;
+      applyMonitor.disabled = !session.state?.owned || !canControl;
       keyboardButton.disabled = !running || !control || !canControl;
 
       live.textContent = tp(running && visible() ? 'Screen shared' : 'View paused');
@@ -93,9 +115,9 @@ W['remote-desktop'] = {
       if (!running || !control || !canControl || !visible()) return false;
       const request = new AbortController(), timeout = setTimeout(() => request.abort(), 15000);
       try {
-        const body = JSON.stringify({ ...value, screen: display.value });
+        const body = JSON.stringify({ ...value, ...session.inputFields(), screen: display.value });
         const response = await fetch(`${API}${path}input?${query}`, { method: 'POST',
-          headers: { ...PANEL_HEADERS, 'Content-Type': 'application/json', 'X-PhoneBox-Timeout': '15000',
+          headers: { ...PANEL_HEADERS, ...session.headers(), 'Content-Type': 'application/json', 'X-PhoneBox-Timeout': '15000',
             'X-PhoneBox-Desktop-Input': btoa(unescape(encodeURIComponent(body))) },
           body, signal: request.signal });
         if (!response.ok) throw new Error('input');
@@ -114,7 +136,10 @@ W['remote-desktop'] = {
           option.value = screen.id; display.append(option);
         }
         if ([...display.options].some(item => item.value === old)) display.value = old;
-        videoCapable = !!result.videoAvailable && desktopVideoSupported();
+        sessionCapable = result.sessions?.version === 1;
+        monitorMode.querySelector('option[value="extend"]').disabled = !result.sessions?.extendEnabled;
+        videoCapable = !!result.videoAvailable && desktopVideoSupported() || !!result.h264Available && desktopVideoSupported('h264');
+        for (const option of codecSelect.options) option.disabled = option.value !== 'vp8' && (!result.h264Available || !desktopVideoSupported('h264'));
         canControl = !!result.canControl;
         if (!canControl) control = false;
         if (old && old !== display.value) { inputEpoch++; pendingMove = null; pointer = { x: .5, y: .5 };
@@ -128,7 +153,7 @@ W['remote-desktop'] = {
     };
     button('Refresh displays', load, settings);
     settings.append(display);
-    display.addEventListener('change', () => { videoFailed = false; inputEpoch++; pendingMove = null; pointer = { x: .5, y: .5 }; resetView(); touches.clear(); startPoint = null; epoch++; control = false; if (controller) controller.abort(); clearImage(); paint(); });
+    display.addEventListener('change', () => { if (session.state) { stop(); return; } videoFailed = false; inputEpoch++; pendingMove = null; pointer = { x: .5, y: .5 }; resetView(); touches.clear(); startPoint = null; epoch++; control = false; if (controller) controller.abort(); clearImage(); paint(); });
     async function poll() {
       clearTimeout(timer); timer = 0;
       if (!running || !visible() || inflight) return;
@@ -137,8 +162,8 @@ W['remote-desktop'] = {
       const request = new AbortController(); controller = request;
       const timeout = setTimeout(() => request.abort(), 10000);
       try {
-        const response = await fetch(`${API}${path}frame?${query}&screen=${encodeURIComponent(display.value)}&quality=${quality.value}`,
-          { headers: { ...PANEL_HEADERS, 'X-PhoneBox-Timeout': '10000' }, cache: 'no-store', signal: request.signal });
+        const response = await fetch(`${API}${path}frame?${query}&screen=${encodeURIComponent(display.value)}&quality=${quality.value}${session.suffix()}`,
+          { headers: { ...PANEL_HEADERS, ...session.headers(), 'X-PhoneBox-Timeout': '10000' }, cache: 'no-store', signal: request.signal });
         if (!response.ok) throw new Error('frame');
         const blob = await response.blob();
         if (!alive || stamp !== epoch || !running || !visible()) return;
@@ -258,23 +283,43 @@ W['remote-desktop'] = {
       try { await command({ action: 'move', ...target }); } finally { moveBusy = false; if (pendingMove) moveTimer = setTimeout(sendMove, 80); }
     };
     const queueMove = () => { pendingMove = { ...pointer }; if (!moveBusy && !moveTimer) moveTimer = setTimeout(sendMove, 80); };
+    const monitorMode = h('select', 'rd-monitor-mode'); monitorMode.setAttribute('aria-label', tp('Monitor mode'));
+    for (const [value, label] of [['mirror', 'Mirror an existing screen'], ['extend', 'Use phone as extended monitor']]) { const option = h('option', '', tp(label)); option.value = value; option.disabled = value === 'extend'; monitorMode.append(option); }
+    placeholder.insertBefore(monitorMode, start);
+    const monitorPanel = h('div', 'rd-monitor-panel'); settings.append(monitorPanel);
+    const selectSetting = (label, values) => { const select = h('select', ''); select.setAttribute('aria-label', tp(label)); for (const [value, text] of values) { const option = h('option', '', tp(text)); option.value = value; select.append(option); } monitorPanel.append(select); return select; };
+    const resolution = selectSetting('Monitor resolution', [['1280x720','1280 × 720'],['1920x1080','1920 × 1080'],['2560x1440','2560 × 1440'],['3840x2160','3840 × 2160']]);
+    const refresh = selectSetting('Monitor refresh rate', [['60','60 Hz'],['30','30 Hz']]);
+    const position = selectSetting('Monitor placement', [['right','Right of laptop'],['left','Left of laptop'],['above','Above laptop'],['below','Below laptop'],['mirror','Mirror placement']]);
+    const rotation = selectSetting('Monitor rotation', [['normal','Landscape'],['left','Portrait left'],['right','Portrait right'],['inverted','Inverted']]);
+    const monitorSettings = () => { const [width,height] = resolution.value.split('x').map(Number); return {width,height,refreshHz:Number(refresh.value),position:position.value,rotation:rotation.value}; };
+    const applyMonitor = button('Apply monitor settings', async () => {
+      if (!session.state?.owned) return;
+      applyMonitor.disabled = true;
+      try { inputEpoch++; if (controller) controller.abort(); await session.configure(monitorSettings()); }
+      catch (_) { stop(); say(tp('The monitor could not be configured. Reconnect after checking the laptop.')); }
+      finally { paint(); }
+    }, monitorPanel);
     const quality = h('select', 'rd-quality'); quality.setAttribute('aria-label', tp('Image quality'));
     for (const [value, label] of [['sharp', 'High quality · native detail'], ['balanced', 'Balanced quality'], ['eco', 'Lower bandwidth']]) { const option = h('option', '', tp(label)); option.value = value; quality.append(option); }
+    const codecSelect = h('select', 'rd-codec'); codecSelect.setAttribute('aria-label', tp('Video codec'));
+    for (const [value, label] of [['vp8','VP8 · GStreamer'],['h264','H.264 · CPU'],['h264-nvenc','H.264 · NVIDIA NVENC']]) { const option = h('option', '', label); option.value = value; codecSelect.append(option); }
+    settings.append(codecSelect);
     const transport = h('select', 'rd-transport'); transport.setAttribute('aria-label', tp('Display transmission'));
     for (const [value, label] of [['video', 'Continuous video · up to 30 fps'], ['snapshots', 'High-quality snapshots']]) { const option = h('option', '', tp(label)); option.value = value; transport.append(option); }
     settings.append(transport, quality);
     const restartMedia = () => { epoch++; videoFailed = false; if (controller) controller.abort(); clearTimeout(timer); timer = 0; clearImage(); if (running && !videoBusy && !inflight) poll(); };
-    quality.addEventListener('change', restartMedia); transport.addEventListener('change', restartMedia);
+    codecSelect.addEventListener('change', restartMedia); quality.addEventListener('change', restartMedia); transport.addEventListener('change', restartMedia);
     speed.addEventListener('change', restartMedia);
     async function playVideo() {
       if (videoBusy || !running || !visible()) return;
       videoBusy = true; const stamp = epoch, request = new AbortController(); controller = request;
       videoActive = true; video.hidden = false; image.hidden = true; placeholder.hidden = true;
       try {
-        await streamDesktopVideo(video, `${API}${path}stream?${query}&screen=${encodeURIComponent(display.value)}&quality=${quality.value}&fps=${refreshMs > 160 ? 15 : 30}`,
-          { ...PANEL_HEADERS, 'X-PhoneBox-Timeout': '15000' }, request.signal);
+        await streamDesktopVideo(video, `${API}${path}stream?${query}&screen=${encodeURIComponent(display.value)}&quality=${quality.value}&fps=${refreshMs > 160 ? 15 : 30}&codec=${codecSelect.value === 'vp8' ? 'vp8' : 'h264'}&encoder=${codecSelect.value === 'h264-nvenc' ? 'nvenc' : 'auto'}${session.suffix()}`,
+          { ...PANEL_HEADERS, ...session.headers(), 'X-PhoneBox-Timeout': '15000' }, request.signal, codecSelect.value === 'vp8' ? 'vp8' : 'h264');
       } catch (_) {
-        if (running && stamp === epoch && !request.signal.aborted) { videoFailed = true; say(tp('Video unavailable. Using high-quality snapshots.')); }
+        if (running && stamp === epoch && !request.signal.aborted) { if (codecSelect.value !== 'vp8' && desktopVideoSupported()) { codecSelect.value = 'vp8'; videoFailed = false; } else videoFailed = true; say(tp('Video unavailable. Using an available fallback.')); }
       } finally {
         videoBusy = false; videoActive = false; video.hidden = true; image.hidden = false;
         if (controller === request) controller = null;
@@ -381,7 +426,7 @@ W['remote-desktop'] = {
     keyboard.append(toolbar);
     button('Send text', async () => { if (text.value && await command({ action: 'text', text: text.value })) text.value = ''; }, keyboard);
     button('Close keyboard', () => { keyboard.hidden = true; text.blur(); }, keyboard);
-    const hide = () => { if (document.hidden) { inputEpoch++; touches.clear(); startPoint = null; gesture = null; multiTouch = false; pendingMove = null; clearTimeout(moveTimer); epoch++; if (controller) controller.abort(); clearImage(); } };
+    const hide = () => { if (document.hidden) { if (session.state) stop(); inputEpoch++; touches.clear(); startPoint = null; gesture = null; multiTouch = false; pendingMove = null; clearTimeout(moveTimer); epoch++; if (controller) controller.abort(); clearImage(); } };
     document.addEventListener('visibilitychange', hide);
     box.append(stage, top, dock, settings, keyboard, note); paint(); load();
     return {

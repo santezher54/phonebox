@@ -728,14 +728,18 @@ class MainActivity : Activity(), SensorEventListener {
         val wait = req.requestHeaders.entries.firstOrNull { it.key.equals(TIMEOUT_HEADER, ignoreCase = true) }?.value
         // WebView's interceptor cannot read POST bodies. This single, bounded route carries JSON
         // in a panel-only header, then forwards it as a body; typed text never enters a URL.
-        val r = if (path == "/api/desktop/input" && req.method == "POST") {
+        val sessionHeaders = if (path in setOf("/api/desktop/input", "/api/desktop/frame", "/api/desktop/stream", "/api/desktop/session")) {
+            req.requestHeaders.entries.firstOrNull { it.key.equals("X-PhoneBox-Session", ignoreCase = true) }?.value
+                ?.takeIf { it.matches(Regex("[0-9a-f]{64}")) }?.let { mapOf("X-PhoneBox-Session" to it) } ?: emptyMap()
+        } else emptyMap()
+        val r = if (path in setOf("/api/desktop/input", "/api/desktop/session") && req.method == "POST") {
             val encoded = req.requestHeaders.entries.firstOrNull { it.key.equals("X-PhoneBox-Desktop-Input", ignoreCase = true) }?.value
                 ?: return FORBIDDEN()
             if (encoded.length > 8192) return FORBIDDEN()
             val body = try { Base64.decode(encoded, Base64.DEFAULT) } catch (_: IllegalArgumentException) { return FORBIDDEN() }
             if (body.size > 4096) return FORBIDDEN()
-            link.request(req.method, path + query, body, "application/json", AgentLink.panelReadTimeout(wait))
-        } else link.request(req.method, path + query, AgentLink.panelReadTimeout(wait))
+            link.request(req.method, path + query, body, "application/json", AgentLink.panelReadTimeout(wait), sessionHeaders)
+        } else link.request(req.method, path + query, null, null, AgentLink.panelReadTimeout(wait), sessionHeaders)
         if (r.code < 400) markHostAnswer()
         val ct = r.contentType ?: "application/octet-stream"
         val mime = ct.substringBefore(';').trim()

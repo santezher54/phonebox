@@ -65,6 +65,7 @@
     <EmbeddedResource Include="phonebox.ico" LogicalName="phonebox.ico" />
     <EmbeddedResource Include="Unix/notifier.swift" LogicalName="notifier.swift" />
     <EmbeddedResource Include="Unix/DesktopBridge.py" LogicalName="desktop-bridge.py" />
+    <EmbeddedResource Include="Unix/VirtualMonitorWorker.py" LogicalName="monitor-worker.py" />
     <EmbeddedResource Include="settings.html" LogicalName="settings.html" />
     <EmbeddedResource Include="widgets.json" LogicalName="widgets.json" />
     <EmbeddedResource Include="templates.json" LogicalName="templates.json" />

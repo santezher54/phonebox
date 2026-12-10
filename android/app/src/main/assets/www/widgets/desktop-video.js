@@ -1,6 +1,6 @@
 // Bounded, paired WebM playback. The caller owns the AbortController and widget permission.
-const TYPE = 'video/webm; codecs="vp8"';
-export const desktopVideoSupported = () => typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported(TYPE);
+const TYPES = { vp8: 'video/webm; codecs="vp8"', h264: 'video/mp4; codecs="avc1.42E028"' };
+export const desktopVideoSupported = (codec = 'vp8') => typeof MediaSource !== 'undefined' && !!TYPES[codec] && MediaSource.isTypeSupported(TYPES[codec]);
 const once = (target, event, signal) => new Promise((resolve, reject) => {
   const clean = () => { target.removeEventListener(event, done); target.removeEventListener('error', fail); signal.removeEventListener('abort', abort); };
   const done = () => { clean(); resolve(); };
@@ -9,7 +9,8 @@ const once = (target, event, signal) => new Promise((resolve, reject) => {
   if (signal.aborted) { abort(); return; }
   target.addEventListener(event, done, { once: true }); target.addEventListener('error', fail, { once: true }); signal.addEventListener('abort', abort, { once: true });
 });
-export async function streamDesktopVideo(video, url, headers, signal) {
+export async function streamDesktopVideo(video, url, headers, signal, codec = 'vp8') {
+  const type = TYPES[codec]; if (!desktopVideoSupported(codec)) throw new Error('Unsupported video codec');
   const media = new MediaSource(), objectUrl = URL.createObjectURL(media);
   let reader = null, buffer = null;
   video.src = objectUrl;
@@ -19,7 +20,7 @@ export async function streamDesktopVideo(video, url, headers, signal) {
     await once(media, 'sourceopen', signal);
     const response = await fetch(url, { headers, signal, cache: 'no-store' });
     if (!response.ok || !response.body?.getReader) throw new Error('Video stream unavailable');
-    reader = response.body.getReader(); buffer = media.addSourceBuffer(TYPE);
+    reader = response.body.getReader(); buffer = media.addSourceBuffer(type);
     while (!signal.aborted) {
       const { value, done } = await reader.read();
       if (done) throw new Error('Video stream ended');

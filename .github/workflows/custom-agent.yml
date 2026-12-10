@@ -15,7 +15,19 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Verify pairing links and code handling
-        run: dotnet test agent/PhoneBox.Agent.Tests --filter 'FullyQualifiedName~Pairing|FullyQualifiedName~RemoteDesktop' --nologo
+        run: dotnet test agent/PhoneBox.Agent.Tests --filter 'FullyQualifiedName~Pairing|FullyQualifiedName~RemoteDesktop|FullyQualifiedName~VirtualMonitor' --nologo
+      - name: Verify isolated monitor worker
+        run: python3 tools/test-virtual-monitor.py
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Verify Android session transport
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew lintDebug assembleDebug testDebugUnitTest --no-daemon --console=plain
       - name: Publish Linux agent
         run: dotnet publish agent/PhoneBox.Agent -c Release -f net10.0 -r linux-x64 --self-contained true -p:PublishSingleFile=true -o out --nologo
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

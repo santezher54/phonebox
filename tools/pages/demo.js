@@ -746,6 +746,7 @@
     return { ok: true };
   }
 
+  const monitorSessions = new Map(); // browser-only simulation; never opens a host display
   async function handle(method, path, q, body, headers) {
     if (path.startsWith('/api/desktop/')) {
       const c = await config();
@@ -753,7 +754,31 @@
       const widget = (page?.widgets || []).find(w => w.id === q.get('widget') && w.type === 'remote-desktop');
       if (!widget?.options?.share) return json({ error: 'Sharing is disabled' }, 403);
       if (path === '/api/desktop/status') return json({ supported: true, canControl: !!widget.options.control,
-        extensionAvailable: false, screens: [{ id: 'Demo display', width: 1920, height: 1080, x: 0, y: 0 }] });
+        extensionAvailable: false, sessions: {version:1,extendEnabled:!!widget.options.allowVirtualMonitor}, screens: [{ id: 'Demo display', width: 1920, height: 1080, x: 0, y: 0 }] });
+      if (path === '/api/desktop/session') {
+        const request = JSON.parse(body || '{}');
+        if (request.operation === 'open') {
+          if (request.mode === 'extend' && (!widget.options.control || !widget.options.allowVirtualMonitor)) return json({error:'monitor_permission_required'},403);
+          const id = 'demo-' + Math.random().toString(16).slice(2), token = 'a'.repeat(64);
+          const status = {version:1,session:id,generation:1,leaseMs:15000,mode:request.mode,owned:request.mode==='extend',codec:'vp8',transport:'webm-http',
+            rectangle:{id:request.mode==='extend'?'Demo virtual':'Demo display',width:request.mode==='extend'?request.width:1920,height:request.mode==='extend'?request.height:1080,x:request.mode==='extend'?1920:0,y:0}};
+          monitorSessions.set(id,{status,token,seq:0,page:q.get('page'),widget:q.get('widget')});
+          return json({status,leaseToken:token});
+        }
+        const lease=monitorSessions.get(request.session);
+        if(!lease || headers.get('X-PhoneBox-Session')!==lease.token || lease.page!==q.get('page') || lease.widget!==q.get('widget'))return json({error:'session_forbidden'},403);
+        if(request.operation==='close'){monitorSessions.delete(request.session);return json({closed:true});}
+        if(request.generation!==lease.status.generation)return json({error:'stale_generation'},409);
+        if(request.operation==='configure'){
+          if(!lease.status.owned || !widget.options.control)return json({error:'not_owned'},403);
+          lease.status={...lease.status,generation:lease.status.generation+1,rectangle:{...lease.status.rectangle,width:request.width,height:request.height}};
+        }
+        return json({status:lease.status});
+      }
+      if(q.get('session')){
+        const lease=monitorSessions.get(q.get('session'));
+        if(!lease || Number(q.get('generation'))!==lease.status.generation || headers.get('X-PhoneBox-Session')!==lease.token)return json({error:'session_forbidden'},403);
+      }
       if (path === '/api/desktop/input') return widget.options.control ? json({ ok: true }) : json({ error: 'Control is disabled' }, 403);
       if (path === '/api/desktop/frame') {
         const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720"><rect width="1280" height="720" fill="#111c30"/><path d="M0 600 500 150 1280 600V720H0" fill="#243d61"/><rect x="100" y="90" width="830" height="500" rx="18" fill="#f5f6fa"/><path d="M118 90h794q18 0 18 18v32H100v-32q0-18 18-18" fill="#d9dfeb"/><circle cx="125" cy="116" r="6" fill="#ef7777"/><text x="160" y="124" font-family="sans-serif" font-size="20" fill="#334155">PhoneBox · Desktop preview</text><text x="160" y="230" font-family="sans-serif" font-size="34" fill="#10243b">Your laptop, on your phone.</text><text x="160" y="285" font-family="sans-serif" font-size="22" fill="#52657d">Click · scroll · type · switch applications</text><rect x="160" y="340" width="660" height="150" rx="12" fill="#e5eaf2"/><text x="185" y="385" font-family="monospace" font-size="22" fill="#243d61">Simulated desktop — no live screen in this demo</text><rect x="0" y="678" width="1280" height="42" fill="#080e1d"/><text x="25" y="706" font-family="sans-serif" font-size="20" fill="#9cddcd">Mint   Files   Browser   Terminal</text></svg>';

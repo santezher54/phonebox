@@ -79,6 +79,8 @@ builder.Logging.AddSimpleConsole(o => { o.SingleLine = true; o.TimestampFormat =
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
 
 builder.Services.AddSingleton(configStore);
+builder.Services.AddSingleton<VirtualMonitorSessions>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<VirtualMonitorSessions>());
 builder.Services.AddSingleton<RemoteDesktop>();
 builder.Services.AddSingleton(endpoint);
 builder.Services.AddSingleton(usb);

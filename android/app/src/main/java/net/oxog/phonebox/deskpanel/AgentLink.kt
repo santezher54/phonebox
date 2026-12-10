@@ -400,17 +400,17 @@ class AgentLink(private val context: Context) {
     }
 
     fun request(method: String, pathAndQuery: String, body: ByteArray?, contentType: String?,
-                readTimeoutMs: Int = REQUEST_READ_TIMEOUT): Reply {
+                readTimeoutMs: Int = REQUEST_READ_TIMEOUT, headers: Map<String, String> = emptyMap()): Reply {
         if (method == "POST" && pathAndQuery == "/api/bridge/clipboard")
             return sendBridgeClipboard(pathAndQuery, body, contentType)
         // USB is tried first; a tunnel that accepts and then stalls must leave the Wi-Fi attempt time to answer inside
         // the panel's deadline, so USB gets that deadline minus the usual 4 s (never less than 4 s itself)
-        usb(method, pathAndQuery, usbReadTimeout(readTimeoutMs), body, contentType)?.let {
+        usb(method, pathAndQuery, usbReadTimeout(readTimeoutMs), body, contentType, headers = headers)?.let {
             route = Route.USB
             maybePair()
             return it
         }
-        wifi(method, pathAndQuery, readTimeoutMs, body, contentType)?.let {
+        wifi(method, pathAndQuery, readTimeoutMs, body, contentType, headers = headers)?.let {
             route = Route.WIFI
             maybeRefreshMacs()
             return it
