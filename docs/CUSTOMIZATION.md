@@ -1,0 +1,81 @@
+# Personal customization workspace
+
+Start here for changes to the panel design and widgets. Keep the upstream folder
+structure so updates and existing build commands continue to work.
+
+## Preview the design
+
+From the repository root:
+
+```sh
+bash scripts/preview.sh
+```
+
+Open <http://127.0.0.1:8790/panel/> for the phone panel or
+<http://127.0.0.1:8790/settings/> for the layout editor. Stop the server with
+Ctrl+C. To use another port, run `bash scripts/preview.sh 8791`.
+
+The preview uses simulated data. Saved layouts belong to this browser's local
+storage, not the installed PhoneBox configuration or tracked source files.
+Reload after source changes. Export any layout you want to keep from the editor.
+No Android phone, .NET SDK or Android SDK is needed for this preview.
+
+## Where to edit
+
+| Change | Source |
+| --- | --- |
+| Panel colors, spacing, typography and widget styles | `android/app/src/main/assets/www/style.css` |
+| Widget rendering and interaction | `android/app/src/main/assets/www/widgets/` |
+| Panel navigation, pages and data handling | `android/app/src/main/assets/www/main.js` |
+| Widget names, sizes and options in the editor | `agent/PhoneBox.Agent/widgets.json` |
+| Reusable panel layouts | `agent/PhoneBox.Agent/templates.json` |
+| Desktop settings and layout editor | `agent/PhoneBox.Agent/settings.html` |
+| Preview data and API mocks | `tools/pages/demo.js` |
+| Shared translations | `android/app/src/main/assets/www/i18n.js` and `locale-*.js` alongside it |
+
+## Work plan
+
+- [x] Download the upstream source.
+- [x] Identify the design and widget entry points.
+- [x] Add a preview command that works from any working directory.
+- [x] Choose a dashboard with more charts and system information.
+- [x] Add the Telemetry template and review it in the preview.
+- [x] Check phone landscape (780 × 360) and portrait (390 × 844) layouts.
+- [ ] Build and try a customized installation after reviewing the design.
+
+The Telemetry template contains CPU, GPU, RAM and ping summary tiles; CPU/GPU,
+memory and network history charts; memory and disk usage; and top CPU processes.
+It uses existing widgets and the current theme, without new polling or external
+services. In the preview, choose page **Telemetry** from the navigation dots or
+the page picker. The preview uses simulated values, not this laptop's readings.
+
+An importable page is available at
+[`extras/customization/telemetry-page.json`](../extras/customization/telemetry-page.json).
+In the settings page's layout editor, use **Import** to add this page, then save
+the configuration when you want to apply it. The checked-out template itself is
+included in future source builds; it does not update the installed application.
+The preview screenshot beside that JSON file is a visual reference using demo data.
+
+## Validate and build
+
+Run the source consistency check after changes:
+
+```sh
+python3 tools/check-release.py
+```
+
+For UI changes, follow the browser checks in [DEVELOPMENT.md](DEVELOPMENT.md).
+A new widget also needs its catalog entry, icon, demo mock and other integration
+points listed in [CONTRIBUTING.md](../CONTRIBUTING.md). Keep UI compatibility with
+the supported Android WebViews and use the existing translation functions.
+
+The laptop currently has Python 3.12 and Node.js 26. The upstream browser tooling
+documents Node.js 22; compatibility with the installed Node version has not been
+tested. The .NET SDK and Java were not found on PATH during setup. Full agent
+builds require .NET 10; Android builds require JDK 17 and Android SDK Platform 35.
+See [DEVELOPMENT.md](DEVELOPMENT.md) before installing build dependencies.
+
+The installed desktop agent remains separate from this checkout. For future
+agent development, use an isolated configuration and port as described under
+"Isolated agent runs" in the development guide. Do not run a development agent
+against the user's regular configuration.
