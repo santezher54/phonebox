@@ -69,6 +69,10 @@ android {
     testOptions {
         // Robolectric needs the app's resources for the renderer-recovery test (#1335)
         unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // Use Maven Central's canonical host for Robolectric's runtime Android jars.
+            it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+        }
     }
 
     compileOptions {

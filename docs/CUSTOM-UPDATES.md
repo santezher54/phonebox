@@ -25,7 +25,8 @@ The release package stays `net.oxog.phonebox.deskpanel.custom`. Custom release
 builds fail if the permanent key is missing; they never fall back to debug signing.
 The public certificate's SHA-256 fingerprint is in `android/custom-release.json`.
 The PKCS#12 key and password are stored outside the checkout, under the user's
-protected `~/.config/PhoneBox/signing/` directory. Back up that entire directory
+protected `~/.config/phonebox-custom-signing/` directory, separate from the app's
+settings so uninstalling or purging PhoneBox does not remove the signing key. Back up that entire directory
 to a protected external location. Losing this key prevents normal updates to
 installed copies signed by it. Never commit or publish the keystore or password.
 
