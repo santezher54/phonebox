@@ -1,12 +1,11 @@
-# Remote desktop and an additional screen on Linux Mint
+# Remote desktop viewer on Linux Mint
 
-The Remote desktop page can show the laptop's existing display, send clicks,
-drags, scrolling and text, or show a real extended virtual display. It uses the
-existing paired TLS connection, not a public VNC server. This first version sends
-approximately one JPEG snapshot per second; it is for desktop controls and light
-work, not video playback or fast games.
+The Remote desktop page shows the laptop's existing display and sends mouse
+input, scrolling and text over its existing paired TLS connection. Bounded JPEG
+snapshots suit light desktop work; the rate depends on capture time and the
+network, with Responsive and Battery saver refresh options.
 
-## Try the immersive viewer (Custom 0.11.4)
+## Try the immersive viewer (Custom 0.11.5)
 
 Install the matching phone APK and Linux agent, then open **Pantallas** and press
 **Connect**. The canvas fills the app viewport automatically; only a compact dock

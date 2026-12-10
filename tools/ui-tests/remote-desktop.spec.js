@@ -159,3 +159,15 @@ test('Spanish viewer uses clear input modes',async ({page})=>{
   await expect(box.getByRole('combobox',{name:'Modo de control'})).toBeVisible();
   await expect(box.locator('.rd-input-mode option[value="touch"]')).toHaveText('Táctil');
 });
+
+test('resizing for the phone keyboard or rotation keeps the session and entered text',async ({page})=>{
+  const box=await start(page); await box.getByRole('combobox',{name:'Input mode'}).selectOption('touch');
+  await box.getByRole('button',{name:'Remote keyboard',exact:true}).click();
+  await box.getByRole('textbox').fill('Keep this text');
+  await page.setViewportSize({width:780,height:230});
+  await expect(box).toHaveClass(/rd-connected/);
+  await expect(box.getByRole('textbox')).toHaveValue('Keep this text');
+  await page.setViewportSize({width:390,height:844});
+  await expect(box).toHaveClass(/rd-connected/);
+  await expect(box.getByRole('textbox')).toHaveValue('Keep this text');
+});

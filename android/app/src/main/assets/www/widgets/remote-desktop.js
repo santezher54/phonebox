@@ -224,6 +224,7 @@ W['remote-desktop'] = {
       } else {
         box.classList.remove('rd-expanded');
         if (home?.parentNode) { home.replaceWith(box); home = null; }
+        requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
       }
       expandButton.textContent = tp(on ? 'Exit expanded view' : 'Expand view');
       expandButton.setAttribute('aria-pressed', String(on));
@@ -250,7 +251,11 @@ W['remote-desktop'] = {
       try { await command({ action: 'move', ...target }); } finally { moveBusy = false; if (pendingMove) moveTimer = setTimeout(sendMove, 80); }
     };
     const queueMove = () => { pendingMove = { ...pointer }; if (!moveBusy && !moveTimer) moveTimer = setTimeout(sendMove, 80); };
-    const closeExpanded = event => { if (expanded) { resizeView(false); event.preventDefault(); } };
+    const closeExpanded = event => {
+      if (!keyboard.hidden) { keyboard.hidden = true; text.blur(); event.preventDefault(); }
+      else if (!settings.hidden) { settings.hidden = true; event.preventDefault(); }
+      else if (expanded) { resizeView(false); event.preventDefault(); }
+    };
     document.addEventListener('phonebox:close-remote-view', closeExpanded);
     image.addEventListener('load', renderView);
     const observer = new ResizeObserver(renderView); observer.observe(stage);
@@ -269,7 +274,7 @@ W['remote-desktop'] = {
         const mid = centre(); gesture = { ...mid, lastY: mid.y, scrolling: false, zoom, anchor: point({ clientX: mid.x, clientY: mid.y }) };
       } else {
         multiTouch = false;
-        startPoint = { pointer: { ...pointer }, drag: inputMode === 'trackpad' && performance.now() - lastTap < 320, remote: inputMode === 'trackpad' ? { ...pointer } : point(event), x: event.clientX, y: event.clientY, at: performance.now(), panX, panY, moved: false };
+        startPoint = { pointer: { ...pointer }, drag: inputMode === 'trackpad' && lastTap > 0 && performance.now() - lastTap < 320, remote: inputMode === 'trackpad' ? { ...pointer } : point(event), x: event.clientX, y: event.clientY, at: performance.now(), panX, panY, moved: false };
       }
     });
     stage.addEventListener('pointermove', event => {

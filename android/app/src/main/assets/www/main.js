@@ -3596,7 +3596,12 @@ window.onAndroidBack = () => {
   else if (curPage !== homeIndex()) goPage(homeIndex(), true);
   else openOverview();
 };
-window.addEventListener('resize', () => { buildLayout(); goPage(curPage, true); fitPageBar(); });
+window.addEventListener('resize', () => {
+  // The immersive viewer resizes its own canvas. Rebuilding it for the IME or
+  // rotation would disconnect the session and discard the open keyboard text.
+  if (document.querySelector('.remote-desktop.rd-expanded')) { fitPageBar(); return; }
+  buildLayout(); goPage(curPage, true); fitPageBar();
+});
 
 let lastMoveTouch = 0;
 function noteMove() {
