@@ -1,0 +1,16 @@
+[Unit]
+Description=PhoneBox one-boot EVDI compatibility trial
+ConditionPathExists=/var/lib/phonebox-monitor-trial/next-boot
+After=systemd-modules-load.service
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/rm -f /var/lib/phonebox-monitor-trial/next-boot
+ExecStart=/usr/sbin/modprobe drm_kms_helper
+ExecStart=/usr/sbin/modprobe i915
+ExecStart=/usr/sbin/modprobe evdi initial_device_count=1
+RemainAfterExit=yes
+
+[Install]
+WantedBy=graphical.target
