@@ -20,6 +20,7 @@ android {
         versionCode = 75
         versionName = "0.11.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders["appLabel"] = "PhoneBox"
     }
 
     signingConfigs {
@@ -35,6 +36,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Personal builds coexist with the upstream app and its signing key.
+            applicationIdSuffix = ".custom"
+            manifestPlaceholders["appLabel"] = "PhoneBox Custom"
+        }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
