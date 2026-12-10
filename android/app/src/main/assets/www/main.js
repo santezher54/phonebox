@@ -3571,6 +3571,7 @@ window.onAndroidKey = (k) => {
 };
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    if (!document.dispatchEvent(new Event('phonebox:close-remote-view', { cancelable: true }))) { e.preventDefault(); return; }
     const noteEdit = document.querySelector('.note-edit');
     if (noteEdit) { e.preventDefault(); (noteEdit.close || noteEdit.remove).call(noteEdit); return; } // its own close: the editor's listeners go too
     if (closeSessionDetails()) { e.preventDefault(); return; }
@@ -3585,6 +3586,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'o') ($('overview').hidden ? openOverview() : closeOverview());
 });
 window.onAndroidBack = () => {
+  if (!document.dispatchEvent(new Event('phonebox:close-remote-view', { cancelable: true }))) return;
   if (!$('approval').hidden) return; // answer it (or let it time out); Back must not dismiss a permission prompt
   const noteEdit = document.querySelector('.note-edit');
   if (noteEdit) { (noteEdit.close || noteEdit.remove).call(noteEdit); return; }

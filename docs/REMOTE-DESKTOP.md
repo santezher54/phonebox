@@ -25,6 +25,23 @@ work, not video playback or fast games.
 Changing the selected display or changing extension mode returns the view to
 view-only mode. It does not silently send input to a different screen.
 
+## Canvas zoom and touch controls (Custom 0.11.3)
+
+- **Fit screen** keeps the whole display visible. **Fill canvas** fills the area
+  while preserving proportions and cropping its edges. **Actual size** uses the
+  display's reported pixel dimensions, within the zoom limit.
+- Change zoom from 50% to 800% with the slider or buttons. Pinch with two fingers
+  to zoom around their centre. Two fingers move the zoomed view without sending
+  clicks to the laptop. **Move view** lets one finger move the view as well.
+- With control enabled and Move view off, tap to click and drag then release to
+  drag on the laptop. Hold still for a right click; Double click remains available
+  in the toolbar. Touch gestures never navigate to another panel page.
+- **Expand view** uses the whole app viewport. Hide the controls for more canvas.
+  Exit using its button, Android Back or Escape. This expands the phone's view;
+  it does not change the laptop's resolution or activate a virtual display.
+- The source remains a bounded JPEG snapshot (up to 1280 × 900); zoom enlarges
+  that image and does not add pixels or improve the approximately one-frame-per-second refresh rate.
+
 ## Laptop prerequisites
 
 Linux X11, Python 3 with Pillow's XCB capture support, xrandr and xdotool are

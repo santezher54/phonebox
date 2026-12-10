@@ -33,20 +33,27 @@
 
 /* The remote view only requests frames after Start and while its page is visible. */
 .w.remote-desktop { display: flex; flex-direction: column; gap: 7px; padding: 10px; overflow: hidden; }
-.rd-top, .rd-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 0 0 auto; }
+.rd-top, .rd-toolbar, .rd-viewbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 0 0 auto; }
 .rd-top strong { font-size: 12px; margin-inline-end: auto; }
 .rd-button, .rd-display, .rd-text { background: var(--card-hi); color: var(--text); border: 1px solid var(--line); border-radius: 8px; min-height: 32px; padding: 5px 9px; font: inherit; font-size: 11px; }
 .rd-button { cursor: pointer; }
 .rd-button.selected, .rd-button[aria-pressed="true"] { color: var(--cpu); border-color: var(--cpu); }
 .rd-button:disabled, .rd-text:disabled { opacity: .4; cursor: default; }
 .rd-display { max-width: 190px; }
-.rd-stage { position: relative; flex: 1 1 0; min-height: 45px; background: #05070a; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-.rd-stage.controlling { touch-action: none; cursor: crosshair; border-color: var(--cpu); }
-.rd-image { display: block; height: 100%; width: 100%; position: absolute; object-fit: contain; pointer-events: none; }
+.rd-stage { position: relative; flex: 1 1 0; min-height: 45px; background: #05070a; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; touch-action: none; user-select: none; overscroll-behavior: contain; }
+.rd-stage.controlling { cursor: crosshair; border-color: var(--cpu); }
+.rd-image { display: block; height: 100%; width: 100%; position: absolute; object-fit: fill; pointer-events: none; max-width: none; }
 .rd-placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 12px; text-align: center; padding: 12px; }
 .rd-live { font-size: 10px; color: var(--muted); }
 .rd-live.on { color: var(--cpu); }
 .rd-live.on::before { content: '● '; }
+.rd-toolbar { max-height: 76px; overflow-y: auto; }
+.rd-toolbar[hidden] { display: none; }
+.rd-viewbar { gap: 5px; }
+.rd-zoom { flex: 1; min-width: 70px; max-width: 220px; accent-color: var(--cpu); }
+.rd-zoom-label { min-width: 42px; font-size: 11px; text-align: center; }
+.rd-sizing { max-width: 140px; background: var(--card-hi); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 5px; min-height: 32px; }
+.w.remote-desktop.rd-expanded { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; height: 100dvh !important; max-width: none !important; margin: 0 !important; z-index: 24; border-radius: 0; background: var(--bg); padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
 .rd-text { flex: 1; min-width: 100px; }
 .rd-note { font-size: 10px; color: var(--muted); line-height: 1.3; }
 @container (max-height: 240px) { .rd-toolbar { max-height: 42px; overflow-y: auto; } .rd-top { gap: 3px; } .rd-top strong { display: none; } }

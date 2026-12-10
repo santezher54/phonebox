@@ -1,16 +1,15 @@
-PhoneBox Custom 0.11.2 adds the Remote desktop page for Linux X11:
+PhoneBox Custom 0.11.3 improves the remote desktop canvas:
 
-- View the laptop display on your paired phone.
-- Enable control to click, drag, scroll, send text and use common keyboard shortcuts.
-- Experimental extension controls require an existing virtual output. They are disabled when none is available.
-- Stop sharing or return to view-only mode at any time. Sharing and control require separate permissions in the laptop widget settings.
+- Fit the whole display, fill the canvas or use actual size; adjust zoom from 50% to 800%.
+- Pinch to zoom and use two fingers to move the view. Move view also allows panning with one finger.
+- In control mode, tap to click, drag and release to move, or hold still for a right click. Zooming and panning never send unintended clicks.
+- Expand the view to fill the app viewport, hide controls for more space, and exit with the button or Android Back.
+- Correct Spanish labels for desktop controls.
 
-Install the APK on the phone and the matching Linux agent on the laptop. The
-feature sends approximately one image per second for light desktop work.
-**Compatibility issue:** VKMS caused a black screen on this Intel/NVIDIA Mint
-laptop; a reboot restored normal display. Keep that driver disabled and test
-only mirroring/control on this laptop. See docs/REMOTE-DESKTOP.md for details.
+Update the phone APK and the matching Linux agent. The existing permanent signing
+key and pairing remain unchanged. Screen capture still uses approximately one
+JPEG per second for light desktop work.
 
-The APK uses the same permanent signing key as 0.11.1 and updates it normally.
-Your existing pairing should remain intact. The earlier experimental 0.11.0 APK
-used a temporary key and needs a one-time manual replacement.
+Canvas zoom changes only the phone's view. It does not change the laptop's
+resolution or activate a virtual display. Keep VKMS disabled on this Intel/NVIDIA
+Mint laptop: the previous experiment caused a black screen, restored by reboot.
