@@ -279,7 +279,7 @@ W['remote-desktop'] = {
     for (const [value, label] of [['160', 'Responsive'], ['750', 'Battery saver']]) { const option = h('option', '', tp(label)); option.value = value; speed.append(option); }
     speed.addEventListener('change', () => { refreshMs = Number(speed.value); });
     settings.append(speed, h('p', 'rd-gesture-help', tp('Touchpad: slide to move, tap to click, hold for right click. Two fingers scroll; pinch to zoom. Double tap and hold to drag.')));
-    settings.append(h('p', 'rd-gesture-help', tp('Direct touch: tap a target, drag to move it, hold for right click. Two fingers move the view; pinch to zoom.')));
+    settings.append(h('p', 'rd-gesture-help', tp('Direct touch: swipe to scroll pages. Hold briefly then move to drag; hold still for right click. Two fingers move the view; pinch to zoom.')));
     const sendMove = async () => {
       clearTimeout(moveTimer); moveTimer = 0;
       if (moveBusy || !pendingMove || !control || !running || !visible()) return;
@@ -353,7 +353,7 @@ W['remote-desktop'] = {
         const mid = centre(); gesture = { ...mid, lastY: mid.y, scrolling: false, zoom, anchor: point({ clientX: mid.x, clientY: mid.y }) };
       } else {
         multiTouch = false;
-        startPoint = { pointer: { ...pointer }, drag: inputMode === 'trackpad' && lastTap > 0 && performance.now() - lastTap < 320, remote: inputMode === 'trackpad' ? { ...pointer } : point(event), x: event.clientX, y: event.clientY, at: performance.now(), panX, panY, moved: false };
+        startPoint = { touch: event.pointerType === 'touch', scrollY: event.clientY, touchAction: null, pointer: { ...pointer }, drag: inputMode === 'trackpad' && lastTap > 0 && performance.now() - lastTap < 320, remote: inputMode === 'trackpad' ? { ...pointer } : point(event), x: event.clientX, y: event.clientY, at: performance.now(), panX, panY, moved: false };
       }
     });
     stage.addEventListener('pointermove', event => {
@@ -384,6 +384,18 @@ W['remote-desktop'] = {
           pointer = { x: Math.max(0, Math.min(1, startPoint.pointer.x + dx / rect.width)), y: Math.max(0, Math.min(1, startPoint.pointer.y + dy / rect.height)) };
           renderView(); if (!startPoint.drag) queueMove();
         } else if (moveView || !control) { panX = startPoint.panX + dx; panY = startPoint.panY + dy; renderView(); }
+        else if (inputMode === 'touch' && startPoint.touch && startPoint.moved && startPoint.remote) {
+          if (!startPoint.touchAction) {
+            startPoint.touchAction = performance.now() - startPoint.at >= 350 ? 'drag' : 'scroll';
+            // A wheel event acts under the host pointer: target the touched window before scrolling it.
+            if (startPoint.touchAction === 'scroll') command({ action: 'move', ...startPoint.remote });
+          }
+          if (startPoint.touchAction === 'scroll') {
+            const distance = event.clientY - startPoint.scrollY;
+            const steps = Math.max(-5, Math.min(5, Math.trunc(-distance / 24)));
+            if (steps) { command({ action: 'scroll', delta: steps }); startPoint.scrollY -= steps * 24; }
+          }
+        }
       }
     });
     const releasePointer = (event, cancelled = false) => {
@@ -391,7 +403,7 @@ W['remote-desktop'] = {
       event.preventDefault(); event.stopPropagation();
       touches.delete(event.pointerId);
       const begin = startPoint; startPoint = null;
-      if (!cancelled && !multiTouch && !moveView && control && running && begin?.remote) {
+      if (!cancelled && !multiTouch && !moveView && control && running && begin?.remote && begin.touchAction !== 'scroll') {
         const end = inputMode === 'trackpad' ? { ...pointer } : point(event);
         if (end) {
           const dragged = begin.moved || Math.hypot(event.clientX - begin.x, event.clientY - begin.y) > 8;

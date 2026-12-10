@@ -17039,6 +17039,7 @@
     "Responsive": "Más fluido",
     "Battery saver": "Ahorro de batería",
     "Touchpad: slide to move, tap to click, hold for right click. Two fingers scroll; pinch to zoom. Double tap and hold to drag.": "Touchpad: desliza para mover el puntero, toca para hacer clic y mantén pulsado para clic derecho. Dos dedos desplazan el contenido; pellizca para ampliar. Toca dos veces y mantén para arrastrar.",
+    "Direct touch: swipe to scroll pages. Hold briefly then move to drag; hold still for right click. Two fingers move the view; pinch to zoom.": "Táctil: desliza para desplazar páginas. Mantén un momento y mueve para arrastrar; mantén sin mover para clic derecho. Dos dedos mueven la vista y pellizcar amplía.",
     "Direct touch: tap a target, drag to move it, hold for right click. Two fingers move the view; pinch to zoom.": "Táctil: toca un elemento, arrastra para moverlo o mantén para clic derecho. Mueve la vista con dos dedos y pellizca para ampliar.",
     "Image quality": "Calidad de imagen",
     "High quality · native detail": "Alta calidad · detalle nativo",

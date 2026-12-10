@@ -1,11 +1,12 @@
-PhoneBox Custom 0.11.8 deja libre el centro del visor de pantalla.
+PhoneBox Custom 0.11.9 corrige el desplazamiento en modo táctil.
 
-- Barra vertical compacta en el borde derecho, con iconos para ajustes, encuadrar, teclado y desconectar.
-- Los selectores «Solo ver», táctil y panel táctil quedan dentro de los ajustes desplegables.
-- La selección de duplicar o extender también se encuentra en el panel lateral, accesible antes de conectar.
-- Ajustes y teclado se abren junto a la barra; el panel se cierra al conectar o elegir un modo de control.
-- Se conserva el área completa del lienzo en horizontal y vertical, con soporte para los márgenes seguros del teléfono.
+- Deslizar un dedo sube o baja el contenido de páginas y ventanas, en lugar de interpretarse siempre como un arrastre del ratón.
+- El puntero del anfitrión se coloca sobre la ventana tocada antes de enviar la rueda de desplazamiento.
+- El scroll se envía durante el movimiento del dedo, sin clic ni arrastre accidental al soltar.
+- Para arrastrar un elemento, mantén el dedo aproximadamente medio segundo antes de moverlo; el arrastre se aplica al soltar. Mantener sin mover conserva el clic derecho.
+- Dos dedos siguen moviendo la imagen ampliada, y pellizcar conserva el zoom. El panel táctil mantiene sus gestos existentes.
+- Se conserva la barra lateral minimalista de la versión 0.11.8.
 
-Actualiza PhoneBox Custom sin desinstalar. Se conserva el paquete y la firma de las versiones anteriores. El agente Linux correspondiente contiene el mismo visor.
+Actualiza PhoneBox Custom sin desinstalar. La identidad del paquete, firma y vinculación se conservan.
 
-Continúan los límites del prototipo 0.11.7: la extensión real requiere un backend compatible preparado en X11; esta actualización no instala ni activa controladores. EVDI y H264/NVENC aún necesitan pruebas en el hardware real.
+La extensión real sigue requiriendo un backend compatible preparado en X11. Esta versión no instala ni activa controladores.

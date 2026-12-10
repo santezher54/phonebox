@@ -99,10 +99,26 @@ test('direct touch pinches and pans without clicks, then taps and drags accurate
   await send('touchStart', [[1,x,y]]); await send('touchEnd', []);
   await expect.poll(async () => (await inputs(page)).length).toBe(1);
   expect((await inputs(page))[0].x).toBeCloseTo((x-image.x)/image.width,2);
-  await send('touchStart', [[1,x-20,y]]); await send('touchMove', [[1,x+30,y+20]]); await send('touchEnd', []);
+  await send('touchStart', [[1,x-20,y]]); await page.waitForTimeout(400); await send('touchMove', [[1,x+30,y+20]]); await send('touchEnd', []);
   await expect.poll(async () => (await inputs(page)).length).toBe(2);
   expect((await inputs(page))[1].action).toBe('drag');
   expect(await box.evaluate(el => el.getBoundingClientRect().x)).toBe(0);
+});
+
+test('direct touch swipes scroll the touched window while the finger is down without clicks or canvas pan', async ({ page, context }) => {
+  const box = await start(page); await selectInput(box, 'touch');
+  const {x,y,send} = await touches(page,context,box);
+  const before = await box.locator('.rd-image').boundingBox();
+  await send('touchStart',[[1,x,y]]);
+  await send('touchMove',[[1,x,y-55]]);
+  await expect.poll(async () => (await inputs(page)).filter(v => v.action==='scroll').length).toBe(1);
+  expect((await inputs(page)).slice(0,2)).toMatchObject([{action:'move',x:.5,y:.5},{action:'scroll',delta:2}]);
+  await send('touchMove',[[1,x,y+20]]);
+  await send('touchEnd',[]);
+  await expect.poll(async () => (await inputs(page)).filter(v => v.action==='scroll').length).toBe(2);
+  expect((await inputs(page)).at(-1)).toMatchObject({action:'scroll',delta:-2});
+  expect((await inputs(page)).every(v => ['move','scroll'].includes(v.action))).toBe(true);
+  expect(await box.locator('.rd-image').boundingBox()).toEqual(before);
 });
 
 test('touchpad moves a relative cursor without dragging the laptop until double tap and hold', async ({ page, context }) => {

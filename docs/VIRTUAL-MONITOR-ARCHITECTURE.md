@@ -52,7 +52,7 @@ VP8/WebM por GStreamer sigue siendo la ruta predeterminada. FFmpeg es opcional: 
 
 El vídeo conserva el límite actual de 1080p y hasta 30 fps, aunque el escritorio virtual tenga un modo de mayor resolución. El fallback PNG puede conservar más detalle a costa de fluidez. Elegir 60 Hz en XRandR no implica transmitir 60 fps. La latencia final depende además de captura, encoder, búfer MSE, WebView y red; este prototipo no promete una cifra de latencia.
 
-Los gestos existentes incluyen puntero directo, panel táctil, zoom y arrastres. Los arrastres se reproducen al terminar el gesto; no hay todavía multitáctil nativo, lápiz, audio, HDR, cursor independiente por monitor ni todas las funciones de un monitor físico.
+Los gestos incluyen puntero directo, panel táctil, zoom y arrastres. Desde 0.11.9, deslizar un dedo en modo táctil desplaza el contenido de la ventana tocada; mantener al menos 350 ms antes de mover conserva el arrastre. Dos dedos desplazan el lienzo y pellizcar cambia el zoom. Los arrastres se reproducen al terminar el gesto; no hay todavía multitáctil nativo, lápiz, audio, HDR, cursor independiente por monitor ni todas las funciones de un monitor físico.
 
 ## Ciclo de vida y límites
 
