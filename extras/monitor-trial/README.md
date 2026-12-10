@@ -28,7 +28,7 @@ script and a next-boot marker under `/var/lib/phonebox-monitor-trial/`, refreshe
 module dependencies and enables the unit. It neither loads a module now nor
 reboots, changes Xorg configuration, enables PhoneBox autostart or touches pairing.
 
-At the next user-initiated boot the unit removes its marker **before** loading
+At the next user-initiated boot the unit removes its marker and syncs the disk **before** loading
 EVDI, after Intel's driver and before the display manager. The reason is EVDI's
 own warning that adding a GPU dynamically to an already running Xorg can crash it.
 If that trial causes trouble, a subsequent reboot skips the trial because the
