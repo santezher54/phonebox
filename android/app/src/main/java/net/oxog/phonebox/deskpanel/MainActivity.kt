@@ -28,6 +28,7 @@ import android.provider.AlarmClock
 import android.os.Vibrator
 import android.text.format.DateFormat
 import android.util.Log
+import android.util.Base64
 import android.view.Gravity
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -725,7 +726,16 @@ class MainActivity : Activity(), SensorEventListener {
         val path = req.url.encodedPath!!.removePrefix("/agent")
         val query = req.url.encodedQuery?.let { "?$it" } ?: ""
         val wait = req.requestHeaders.entries.firstOrNull { it.key.equals(TIMEOUT_HEADER, ignoreCase = true) }?.value
-        val r = link.request(req.method, path + query, AgentLink.panelReadTimeout(wait))
+        // WebView's interceptor cannot read POST bodies. This single, bounded route carries JSON
+        // in a panel-only header, then forwards it as a body; typed text never enters a URL.
+        val r = if (path == "/api/desktop/input" && req.method == "POST") {
+            val encoded = req.requestHeaders.entries.firstOrNull { it.key.equals("X-PhoneBox-Desktop-Input", ignoreCase = true) }?.value
+                ?: return FORBIDDEN()
+            if (encoded.length > 8192) return FORBIDDEN()
+            val body = try { Base64.decode(encoded, Base64.DEFAULT) } catch (_: IllegalArgumentException) { return FORBIDDEN() }
+            if (body.size > 4096) return FORBIDDEN()
+            link.request(req.method, path + query, body, "application/json", AgentLink.panelReadTimeout(wait))
+        } else link.request(req.method, path + query, AgentLink.panelReadTimeout(wait))
         if (r.code < 400) markHostAnswer()
         val ct = r.contentType ?: "application/octet-stream"
         val mime = ct.substringBefore(';').trim()

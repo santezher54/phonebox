@@ -1,0 +1,26 @@
+{
+  "phonebox": "pages",
+  "version": 1,
+  "pages": [
+    {
+      "id": "remote-desktop",
+      "title": "Remote desktop",
+      "icon": "🖥️",
+      "widgets": [
+        {
+          "type": "remote-desktop",
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 6,
+          "options": {
+            "share": false,
+            "control": false
+          },
+          "id": "remote-desktop"
+        }
+      ],
+      "enabled": true
+    }
+  ]
+}

@@ -1,0 +1,181 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+
+namespace PhoneBox.Agent;
+
+/// <summary>On-demand desktop snapshots and bounded input through the existing paired TLS API.</summary>
+public sealed class RemoteDesktop(ConfigStore config)
+{
+    public const string WidgetType = "remote-desktop";
+    private readonly SemaphoreSlim capture = new(1, 1), input = new(1, 1);
+    private byte[]? picture;
+    private string? pictureScreen;
+    private long pictureAt;
+    private static readonly Lazy<string> Script = new(() =>
+    {
+        using var stream = AppPaths.Resource("desktop-bridge.py") ?? throw new IOException("Missing desktop helper");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    });
+    private static readonly Dictionary<string, string> Keys = new(StringComparer.Ordinal)
+    {
+        ["Enter"] = "Return", ["Backspace"] = "BackSpace", ["Tab"] = "Tab", ["Escape"] = "Escape",
+        ["Left"] = "Left", ["Right"] = "Right", ["Up"] = "Up", ["Down"] = "Down",
+        ["Copy"] = "ctrl+c", ["Paste"] = "ctrl+v", ["SelectAll"] = "ctrl+a", ["Undo"] = "ctrl+z",
+        ["SwitchApp"] = "alt+Tab", ["Super"] = "Super_L",
+    };
+
+    internal static bool Allowed(AgentConfig cfg, string page, string widget, bool control = false)
+    {
+        var selected = cfg.Pages.FirstOrDefault(p => p.Enabled && p.Id == page);
+        if (selected is null) return false;
+        return new AgentConfig { Pages = [selected] }.Widgets(enabledPagesOnly: true)
+            .Any(w => w.Type == WidgetType && w.Id == widget && w.Bool("share") == true && (!control || w.Bool("control") == true));
+    }
+
+    internal static bool ValidInput(DesktopInput value) => value.Action switch
+    {
+        "click" or "rightclick" or "doubleclick" => Point(value.X, value.Y),
+        "drag" => Point(value.X, value.Y) && Point(value.EndX, value.EndY),
+        "scroll" => value.Delta is >= -5 and <= 5 && value.Delta != 0,
+        "key" => value.Key is not null && Keys.ContainsKey(value.Key),
+        "text" => value.Text is { Length: > 0 and <= 500 } text && !text.Any(c => char.IsControl(c) && c != '\n' && c != '\t'),
+        "display-settings" => true,
+        _ => false,
+    };
+    private static bool Point(double? x, double? y) => x is { } xx && double.IsFinite(xx) && xx is >= 0 and <= 1
+        && y is { } yy && double.IsFinite(yy) && yy is >= 0 and <= 1;
+
+    private static string? Xdo => ToolProcess.Find("xdotool") is { } found ? found
+        : File.Exists(Path.Combine(AppPaths.LocalDir, "tools", "bin", "xdotool")) ? Path.Combine(AppPaths.LocalDir, "tools", "bin", "xdotool") : null;
+    private static bool Supported => OperatingSystem.IsLinux() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
+    private static IResult Denied() => Results.Json(new { error = "Enable desktop sharing in this widget's settings on the laptop." }, statusCode: 403);
+
+    private static async Task<JsonElement> Helper(object request, CancellationToken ct)
+    {
+        var python = ToolProcess.Find("python3") ?? throw new IOException("Python is unavailable");
+        var start = new ProcessStartInfo(python);
+        start.ArgumentList.Add("-c"); start.ArgumentList.Add(Script.Value);
+        var result = await ToolProcess.RunAsync(start, TimeSpan.FromSeconds(8), ct, JsonSerializer.Serialize(request));
+        if (result.ExitCode != 0) throw new IOException("Desktop capture is unavailable");
+        using var doc = JsonDocument.Parse(result.Output);
+        return doc.RootElement.Clone();
+    }
+
+    private async Task<IResult> Status(string page, string widget, CancellationToken ct)
+    {
+        if (!Allowed(config.Get(), page, widget)) return Denied();
+        if (!Supported) return Results.Json(new { supported = false, error = "Remote desktop currently requires Linux X11." });
+        try
+        {
+            var state = await Helper(new { action = "status" }, ct);
+            return Results.Json(new { supported = true, screens = state.GetProperty("screens"),
+                extensionAvailable = state.GetProperty("extensionAvailable").GetBoolean(),
+                canControl = Xdo is not null && Allowed(config.Get(), page, widget, control: true) });
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or JsonException)
+        { return Results.Json(new { supported = false, error = "Desktop capture is unavailable. Check X11 and Python Pillow." }); }
+    }
+
+    private async Task<IResult> Frame(string page, string widget, string screen, HttpContext ctx)
+    {
+        ctx.Response.Headers.CacheControl = "no-store";
+        if (!Allowed(config.Get(), page, widget)) return Denied();
+        if (!Supported || screen.Length > 100) return Results.BadRequest();
+        if (!await capture.WaitAsync(0, ctx.RequestAborted)) return Results.StatusCode(429);
+        try
+        {
+            var now = Environment.TickCount64;
+            if (picture is null || pictureScreen != screen || now - pictureAt > 500)
+            {
+                var frame = await Helper(new { action = "frame", screen }, ctx.RequestAborted);
+                picture = Convert.FromBase64String(frame.GetProperty("jpeg").GetString()!);
+                pictureScreen = screen; pictureAt = now;
+            }
+            // A local settings change while capture ran revokes access to the resulting picture as well.
+            if (!Allowed(config.Get(), page, widget)) { picture = null; return Denied(); }
+            return Results.Bytes(picture, "image/jpeg");
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or JsonException or FormatException)
+        { picture = null; return Results.Json(new { error = "Desktop capture failed. Try refreshing the screen list." }, statusCode: 503); }
+        finally { capture.Release(); }
+    }
+
+    private async Task<IResult> Input(string page, string widget, DesktopInput value, CancellationToken ct)
+    {
+        if (!Allowed(config.Get(), page, widget, control: true)) return Denied();
+        if (!Supported || !ValidInput(value)) return Results.BadRequest(new { error = "Unsupported input" });
+        if (!await input.WaitAsync(0, ct)) return Results.StatusCode(429);
+        try
+        {
+            var args = new List<string>();
+            if (value.Action == "display-settings")
+            {
+                var settings = ToolProcess.Find("cinnamon-settings");
+                if (settings is null) return Results.BadRequest(new { error = "Open Display Settings on the laptop." });
+                var start = new ProcessStartInfo(settings) { UseShellExecute = false };
+                start.ArgumentList.Add("display");
+                using var process = Process.Start(start);
+                return Results.Ok(new { ok = true });
+            }
+            var tool = Xdo;
+            if (tool is null) return Results.BadRequest(new { error = "Install xdotool on the laptop to enable input." });
+            switch (value.Action)
+            {
+                case "click": case "rightclick": case "doubleclick": case "drag":
+                    var state = await Helper(new { action = "status" }, ct);
+                    var monitor = state.GetProperty("screens").EnumerateArray().FirstOrDefault(s => s.GetProperty("id").GetString() == value.Screen);
+                    if (monitor.ValueKind != JsonValueKind.Object) return Results.BadRequest(new { error = "Unknown display" });
+                    var x = monitor.GetProperty("x").GetInt32() + (int)Math.Round(value.X!.Value * (monitor.GetProperty("width").GetInt32() - 1));
+                    var y = monitor.GetProperty("y").GetInt32() + (int)Math.Round(value.Y!.Value * (monitor.GetProperty("height").GetInt32() - 1));
+                    args.AddRange(["mousemove", "--sync", x.ToString(CultureInfo.InvariantCulture), y.ToString(CultureInfo.InvariantCulture)]);
+                    if (value.Action == "drag")
+                    {
+                        var endX = monitor.GetProperty("x").GetInt32() + (int)Math.Round(value.EndX!.Value * (monitor.GetProperty("width").GetInt32() - 1));
+                        var endY = monitor.GetProperty("y").GetInt32() + (int)Math.Round(value.EndY!.Value * (monitor.GetProperty("height").GetInt32() - 1));
+                        args.AddRange(["mousedown", "1", "sleep", "0.06", "mousemove", "--sync", endX.ToString(CultureInfo.InvariantCulture), endY.ToString(CultureInfo.InvariantCulture), "mouseup", "1"]);
+                        break;
+                    }
+                    args.Add("click");
+                    if (value.Action == "doubleclick") args.AddRange(["--repeat", "2", "--delay", "100"]);
+                    args.Add(value.Action == "rightclick" ? "3" : "1");
+                    break;
+                case "scroll":
+                    args.AddRange(["click", "--repeat", Math.Abs(value.Delta!.Value).ToString(CultureInfo.InvariantCulture), value.Delta > 0 ? "5" : "4"]);
+                    break;
+                case "key": args.AddRange(["key", "--clearmodifiers", Keys[value.Key!]]); break;
+                case "text": args.AddRange(["type", "--clearmodifiers", "--delay", "1", "--", value.Text!]); break;
+            }
+            if (!Allowed(config.Get(), page, widget, control: true)) return Denied();
+            var command = new ProcessStartInfo(tool);
+            foreach (var arg in args) command.ArgumentList.Add(arg);
+            ToolProcess.Result result;
+            try { result = await ToolProcess.RunAsync(command, TimeSpan.FromSeconds(5), ct); }
+            finally
+            {
+                if (value.Action == "drag")
+                {
+                    var release = new ProcessStartInfo(tool);
+                    release.ArgumentList.Add("mouseup"); release.ArgumentList.Add("1");
+                    try { await ToolProcess.RunAsync(release, TimeSpan.FromSeconds(2), CancellationToken.None); } catch (Exception) { }
+                }
+            }
+            return result.ExitCode == 0 ? Results.Ok(new { ok = true })
+                : Results.Json(new { error = "The desktop refused this input." }, statusCode: 503);
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or JsonException or InvalidOperationException)
+        { return Results.Json(new { error = "Desktop input is unavailable." }, statusCode: 503); }
+        finally { input.Release(); }
+    }
+
+    public static void Map(WebApplication app)
+    {
+        app.MapGet("/api/desktop/status", (string page, string widget, RemoteDesktop service, CancellationToken ct) => service.Status(page, widget, ct));
+        app.MapGet("/api/desktop/frame", (string page, string widget, string screen, RemoteDesktop service, HttpContext ctx) => service.Frame(page, widget, screen, ctx));
+        app.MapPost("/api/desktop/input", (string page, string widget, DesktopInput value, RemoteDesktop service, CancellationToken ct) => service.Input(page, widget, value, ct));
+    }
+}
+
+public sealed record DesktopInput(string Action, string? Screen = null, double? X = null, double? Y = null,
+    int? Delta = null, string? Key = null, string? Text = null, double? EndX = null, double? EndY = null);

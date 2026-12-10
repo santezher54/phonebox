@@ -145,6 +145,8 @@ public static class Lan
 
     /// <summary>Endpoints the phone may use over Wi-Fi. Settings, tests and pairing stay local-only.</summary>
     public static bool AllowedOverLan(PathString path) =>
+        // Desktop frames and bounded input use the paired TLS link; each request also checks widget opt-ins.
+        path == "/api/desktop/status" || path == "/api/desktop/frame" || path == "/api/desktop/input" ||
         path == "/api/controls/spotify/state" || path.StartsWithSegments("/api/controls/spotify/action")
         // Spotify library widget (#1283)
         || path == "/api/controls/spotify/library"

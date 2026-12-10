@@ -26,7 +26,7 @@
     ['snip', 'Snip', '✂️', '#14b8a6'], ['taskmgr', 'Task Manager', '📊', '#22c55e'], ['mute', 'Mute', '🔇', '#f59e0b'],
     ['screenoff', 'Screen Off', '🌙', '#8b5cf6'], ['lock', 'Lock', '🔒', '#ef4444'], ['settings', 'Settings', '⚙️', '#94a3b8'],
   ].map(([id, label, icon, color]) => ({ id, label, icon, color, cmd: id === 'mute' ? 'builtin:mute' : 'demo', args: null, toggle: false }));
-  const PAGES = ['home', 'dashboard', 'ai', 'work', 'telemetry', 'system', 'procs', 'deck', 'music', 'music-studio', 'status', 'ambient', 'world', 'daily', 'markets', 'feeds', 'focus', 'calm', 'clock', 'automation', 'planner', 'nightstand', 'weekend', 'focuswork',
+  const PAGES = ['home', 'dashboard', 'ai', 'work', 'telemetry', 'system', 'procs', 'deck', 'music', 'music-studio', 'remote-desktop', 'status', 'ambient', 'world', 'daily', 'markets', 'feeds', 'focus', 'calm', 'clock', 'automation', 'planner', 'nightstand', 'weekend', 'focuswork',
     'codexbar', 'devops', 'audio-deck', 'stream-deck', 'meeting-deck', 'development-deck', 'music-deck', 'system-deck', 'desktop'];
 
   let catalog = null;
@@ -81,7 +81,7 @@
         const t = byId[id], seen = {};
         return { appearance: null, id, title: t.title, icon: t.icon, enabled: true, idleSec: null, widgets: t.widgets.map((w) => {
           const n = (seen[w.type] = (seen[w.type] || 0) + 1);
-          const control = w.type === 'docker' || /^obs(-|$)/.test(w.type) ? { control: true } : {};
+          const control = w.type === 'remote-desktop' ? { share: true, control: true } : w.type === 'docker' || /^obs(-|$)/.test(w.type) ? { control: true } : {};
           return { ...w, id: n === 1 ? w.type : `${w.type}-${n}`, options: { ...(w.options || {}), ...control } };
         }) };
       }),
@@ -747,6 +747,19 @@
   }
 
   async function handle(method, path, q, body, headers) {
+    if (path.startsWith('/api/desktop/')) {
+      const c = await config();
+      const page = (c.pages || []).find(p => p.id === q.get('page') && p.enabled !== false);
+      const widget = (page?.widgets || []).find(w => w.id === q.get('widget') && w.type === 'remote-desktop');
+      if (!widget?.options?.share) return json({ error: 'Sharing is disabled' }, 403);
+      if (path === '/api/desktop/status') return json({ supported: true, canControl: !!widget.options.control,
+        extensionAvailable: false, screens: [{ id: 'Demo display', width: 1920, height: 1080, x: 0, y: 0 }] });
+      if (path === '/api/desktop/input') return widget.options.control ? json({ ok: true }) : json({ error: 'Control is disabled' }, 403);
+      if (path === '/api/desktop/frame') {
+        const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720"><rect width="1280" height="720" fill="#111c30"/><path d="M0 600 500 150 1280 600V720H0" fill="#243d61"/><rect x="100" y="90" width="830" height="500" rx="18" fill="#f5f6fa"/><path d="M118 90h794q18 0 18 18v32H100v-32q0-18 18-18" fill="#d9dfeb"/><circle cx="125" cy="116" r="6" fill="#ef7777"/><text x="160" y="124" font-family="sans-serif" font-size="20" fill="#334155">PhoneBox · Desktop preview</text><text x="160" y="230" font-family="sans-serif" font-size="34" fill="#10243b">Your laptop, on your phone.</text><text x="160" y="285" font-family="sans-serif" font-size="22" fill="#52657d">Click · scroll · type · switch applications</text><rect x="160" y="340" width="660" height="150" rx="12" fill="#e5eaf2"/><text x="185" y="385" font-family="monospace" font-size="22" fill="#243d61">Simulated desktop — no live screen in this demo</text><rect x="0" y="678" width="1280" height="42" fill="#080e1d"/><text x="25" y="706" font-family="sans-serif" font-size="20" fill="#9cddcd">Mint   Files   Browser   Terminal</text></svg>';
+        return new Response(svg, { headers: { 'Content-Type': 'image/svg+xml' } });
+      }
+    }
     if (path === '/api/controls/obs') return json(deckObsState());
     if (path.startsWith('/api/controls/obs/') && method === 'POST') {
       // ObsMonitor.DeckAct: only when a widget allows control, and only for inputs, sources and scenes OBS really has
