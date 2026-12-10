@@ -84,12 +84,17 @@ jobs:
           apk=android/app/build/outputs/apk/release/app-release.apk
           signer_tool=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n1)
           "$signer_tool" verify --print-certs "$apk" > "$RUNNER_TEMP/certificate.txt"
-          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/certificate.txt")
-          test "$actual" = "$CERTIFICATE"
+          cat "$RUNNER_TEMP/certificate.txt"
+          actual=$(awk '/certificate SHA-256 digest:/ { print tolower($NF); exit }' "$RUNNER_TEMP/certificate.txt" | tr -d '\r')
+          test "$actual" = "$CERTIFICATE" || { echo "Signing certificate mismatch: expected $CERTIFICATE, got $actual"; exit 1; }
           analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
-          test "$("$analyzer" manifest application-id "$apk")" = 'net.oxog.phonebox.deskpanel.custom'
-          test "$("$analyzer" manifest version-name "$apk")" = "$VERSION"
-          test "$("$analyzer" manifest version-code "$apk")" = "$CODE"
+          actual_package=$("$analyzer" manifest application-id "$apk")
+          actual_version=$("$analyzer" manifest version-name "$apk")
+          actual_code=$("$analyzer" manifest version-code "$apk")
+          printf 'Package: %s; version: %s; code: %s\n' "$actual_package" "$actual_version" "$actual_code"
+          test "$actual_package" = 'net.oxog.phonebox.deskpanel.custom'
+          test "$actual_version" = "$VERSION"
+          test "$actual_code" = "$CODE"
           mkdir -p dist/custom-update
           cp "$apk" "dist/custom-update/PhoneBox-$VERSION.apk"
           cd dist/custom-update
@@ -103,3 +108,10 @@ jobs:
       - name: Remove signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/phonebox-custom.p12"
+      - name: Keep failed APK for signature diagnosis
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: custom-apk-diagnostic
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: ignore
