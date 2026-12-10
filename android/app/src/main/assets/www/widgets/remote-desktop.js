@@ -28,7 +28,7 @@ W['remote-desktop'] = {
     const toolbar = h('div', 'rd-toolbar');
     const cursor = h('div', 'rd-cursor'); cursor.hidden = true; stage.append(cursor);
     let inputMode = 'view', pointer = { x: .5, y: .5 }, pendingMove = null, moveBusy = false, moveTimer = 0;
-    let sessionCapable = false, connecting = false;
+    let sessionCapable = false, connecting = false, connectionAttempt = 0, closing = Promise.resolve();
     let videoCapable = false, videoBusy = false, videoActive = false, videoFailed = false;
     let refreshMs = 160, lastTap = 0, inputEpoch = 0, inputChain = Promise.resolve();
     const inputSelect = h('select', 'rd-input-mode'); inputSelect.setAttribute('aria-label', tp('Input mode'));
@@ -61,23 +61,28 @@ W['remote-desktop'] = {
       currentUrl = '';
     };
     const stop = () => {
-      session.close(); inputEpoch++; running = false; control = false; inputMode = 'view'; epoch++; pendingMove = null; clearTimeout(moveTimer); settings.hidden = keyboard.hidden = true; if (expanded) resizeView(false);
+      closing = Promise.all([closing, session.close()]).then(() => undefined); connectionAttempt++; inputEpoch++; running = false; control = false; inputMode = 'view'; epoch++; pendingMove = null; clearTimeout(moveTimer); settings.hidden = keyboard.hidden = true; if (expanded) resizeView(false);
       clearTimeout(timer); timer = 0; if (controller) controller.abort();
       startPoint = null; touches.clear(); gesture = null; multiTouch = false; clearImage(); paint();
+      return closing;
     };
     const start = button('Start desktop view', async () => {
       if (running) { stop(); return; }
       if (connecting) return;
       if (!display.value && monitorMode.value !== 'extend') { say(tp('No display is available. Refresh the display list.')); return; }
-      connecting = true; start.disabled = true;
+      connecting = true; start.disabled = true; paint(); const attempt = connectionAttempt;
       try {
+        await closing;
+        if (!alive || !visible() || attempt !== connectionAttempt) return;
+        await load();
+        if (!alive || !visible() || attempt !== connectionAttempt) return;
         if (sessionCapable) {
           const state = await session.open({ mode: monitorMode.value, screen: display.value, ...monitorSettings() });
           await load(); chooseSessionScreen(state);
         } else if (monitorMode.value === 'extend') throw new Error('session_backend_required');
         running = true; settings.hidden = keyboard.hidden = true; resizeView(true); paint(); poll();
       } catch (_) { await session.close(); say(tp('The monitor backend is unavailable. Prepare it on the laptop first.')); }
-      finally { connecting = false; start.disabled = false; }
+      finally { connecting = false; start.disabled = false; paint(); }
     }, placeholder);
     const toggle = button('Stop desktop view', () => { stop(); }, dock);
     toggle.textContent = '⏻'; toggle.setAttribute('aria-label', tp('Stop desktop view'));
@@ -97,7 +102,7 @@ W['remote-desktop'] = {
       inputSelect.disabled = !running;
       cursor.hidden = !(running && control && inputMode === 'trackpad');
       monitorPanel.hidden = !session.state?.owned;
-      monitorMode.disabled = running || connecting;
+      monitorMode.disabled = connecting;
       applyMonitor.disabled = !session.state?.owned || !canControl;
       keyboardButton.disabled = !running || !control || !canControl;
 
@@ -184,7 +189,7 @@ W['remote-desktop'] = {
     }
     // One geometry is used for painting, pinch anchors and remote hit testing.
     // Zoom and panning affect only this phone's canvas, never the laptop's outputs.
-    let zoom = 1, panX = 0, panY = 0, fit = 'fit', expanded = false, home = null;
+    let zoom = 1, panX = 0, panY = 0, fit = 'fit', expanded = false, home = null, frameWidth = 0, frameHeight = 0;
     let moveView = false, touches = new Map(), gesture = null, multiTouch = false;
     const viewbar = h('div', 'rd-viewbar');
     const sizing = h('select', 'rd-sizing');
@@ -199,8 +204,8 @@ W['remote-desktop'] = {
     const geometry = () => {
       const bounds = stage.getBoundingClientRect();
       const rect = { left: bounds.left + stage.clientLeft, top: bounds.top + stage.clientTop, width: stage.clientWidth, height: stage.clientHeight };
-      if (!(videoActive ? video.videoWidth && video.videoHeight : image.naturalWidth && image.naturalHeight) || !rect.width || !rect.height) return null;
-      const iw = videoActive ? video.videoWidth : image.naturalWidth, ih = videoActive ? video.videoHeight : image.naturalHeight;
+      const iw = videoActive ? video.videoWidth : image.naturalWidth || frameWidth, ih = videoActive ? video.videoHeight : image.naturalHeight || frameHeight;
+      if (!iw || !ih || !rect.width || !rect.height) return null;
       const base = (fit === 'fill' ? Math.max : Math.min)(rect.width / iw, rect.height / ih);
       const width = iw * base * zoom, height = ih * base * zoom;
       return { rect, width, height, left: (rect.width - width) / 2 + panX, top: (rect.height - height) / 2 + panY };
@@ -290,6 +295,11 @@ W['remote-desktop'] = {
     const monitorMode = h('select', 'rd-monitor-mode'); monitorMode.setAttribute('aria-label', tp('Monitor mode'));
     for (const [value, label] of [['mirror', 'Mirror an existing screen'], ['extend', 'Use phone as extended monitor']]) { const option = h('option', '', tp(label)); option.value = value; option.disabled = value === 'extend'; monitorMode.append(option); }
     settings.insertBefore(monitorMode, inputSelect);
+    monitorMode.addEventListener('change', () => {
+      if (!running) return;
+      stop();
+      say(tp('Press Connect to apply the selected monitor mode.'));
+    });
     const monitorPanel = h('div', 'rd-monitor-panel'); settings.append(monitorPanel);
     const selectSetting = (label, values) => { const select = h('select', ''); select.setAttribute('aria-label', tp(label)); for (const [value, text] of values) { const option = h('option', '', tp(text)); option.value = value; select.append(option); } monitorPanel.append(select); return select; };
     const resolution = selectSetting('Monitor resolution', [['1280x720','1280 × 720'],['1920x1080','1920 × 1080'],['2560x1440','2560 × 1440'],['3840x2160','3840 × 2160']]);
@@ -336,7 +346,7 @@ W['remote-desktop'] = {
       else if (expanded) { resizeView(false); event.preventDefault(); }
     };
     document.addEventListener('phonebox:close-remote-view', closeExpanded);
-    image.addEventListener('load', renderView); video.addEventListener('loadedmetadata', renderView);
+    image.addEventListener('load', () => { frameWidth = image.naturalWidth; frameHeight = image.naturalHeight; renderView(); }); video.addEventListener('loadedmetadata', renderView);
     const observer = new ResizeObserver(renderView); observer.observe(stage);
     stage.setAttribute('aria-label', tp('Touch canvas: pinch to zoom, two fingers to pan; enable control to click.'));
     const centre = () => {

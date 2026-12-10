@@ -260,6 +260,30 @@ test('extended sessions bind media and input to their capability and new geometr
   await expect.poll(async()=>(await messages()).some(m=>m.body.operation==='close')).toBe(true);
 });
 
+test('monitor mode remains selectable while mirroring and closes the previous session before extending',async ({page})=>{
+  const box=await setup(page,true,true,'en',true);
+  await box.getByRole('button',{name:'Start desktop view',exact:true}).click();
+  await expect(box).toHaveClass(/rd-connected/);
+  await box.getByRole('button',{name:'Viewer settings',exact:true}).click();
+  await expect(box.getByRole('combobox',{name:'Monitor mode'})).toBeEnabled();
+  await box.getByRole('combobox',{name:'Monitor mode'}).selectOption('extend');
+  await expect(box).not.toHaveClass(/rd-connected/);
+  await expect(box.locator('.rd-note')).toContainText('Press Connect');
+  await box.getByRole('button',{name:'Start desktop view',exact:true}).click();
+  await expect(box).toHaveClass(/rd-connected/);
+  const messages=await page.evaluate(()=>window.desktopRequests.filter(r=>r.url.includes('/session')).map(r=>JSON.parse(r.init.body)));
+  const close=messages.findIndex(m=>m.operation==='close');
+  const extend=messages.findIndex(m=>m.operation==='open'&&m.mode==='extend');
+  expect(close).toBeGreaterThanOrEqual(0);expect(extend).toBeGreaterThan(close);
+  await expect.poll(()=>page.evaluate(()=>window.desktopRequests.some(r=>r.url.includes('/frame')&&r.url.includes('Demo%20virtual')))).toBe(true);
+  await box.getByRole('button',{name:'Viewer settings',exact:true}).click();
+  await box.getByRole('combobox',{name:'Monitor mode'}).selectOption('mirror');
+  await box.getByRole('button',{name:'Start desktop view',exact:true}).click();
+  await expect(box).toHaveClass(/rd-connected/);
+  await box.getByRole('button',{name:'Viewer settings',exact:true}).click();
+  await expect(box.getByRole('combobox',{name:'Monitor mode'})).toBeEnabled();
+});
+
 test('failed extension never silently captures the primary monitor',async ({page})=>{
   const box=await setup(page,true,true,'en',true);
   await page.evaluate(()=>{const previous=window.fetch;window.fetch=(url,init)=>String(url).includes('/desktop/session')?Promise.resolve(new Response(JSON.stringify({error:'monitor_backend_unavailable'}),{status:409,headers:{'Content-Type':'application/json'}})):previous(url,init);});

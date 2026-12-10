@@ -17050,6 +17050,7 @@
     "High-quality snapshots": "Capturas de alta calidad",
     "Video unavailable. Using high-quality snapshots.": "Vídeo no disponible. Se usarán capturas de alta calidad.",
     "Monitor mode": "Modo de monitor",
+    "Press Connect to apply the selected monitor mode.": "Pulsa Conectar para aplicar el modo de monitor elegido.",
     "Mirror an existing screen": "Duplicar una pantalla existente",
     "Use phone as extended monitor": "Usar teléfono como monitor extendido",
     "Monitor resolution": "Resolución del monitor",
