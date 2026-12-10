@@ -35,7 +35,7 @@ W['remote-desktop'] = {
     for (const [value, label] of [['view', 'View only'], ['touch', 'Direct touch'], ['trackpad', 'Touchpad']]) {
       const option = h('option', '', tp(label)); option.value = value; inputSelect.append(option);
     }
-    dock.append(inputSelect);
+    settings.append(inputSelect);
 
     let running = false, control = false, canControl = false, alive = true, timer = 0, controller = null;
     const screenSizes = new Map();
@@ -75,18 +75,19 @@ W['remote-desktop'] = {
           const state = await session.open({ mode: monitorMode.value, screen: display.value, ...monitorSettings() });
           await load(); chooseSessionScreen(state);
         } else if (monitorMode.value === 'extend') throw new Error('session_backend_required');
-        running = true; resizeView(true); paint(); poll();
+        running = true; settings.hidden = keyboard.hidden = true; resizeView(true); paint(); poll();
       } catch (_) { await session.close(); say(tp('The monitor backend is unavailable. Prepare it on the laptop first.')); }
       finally { connecting = false; start.disabled = false; }
     }, placeholder);
-    const toggle = button('Stop desktop view', () => { stop(); }, top);
+    const toggle = button('Stop desktop view', () => { stop(); }, dock);
+    toggle.textContent = '⏻'; toggle.setAttribute('aria-label', tp('Stop desktop view'));
     inputSelect.addEventListener('change', () => {
       if (!canControl && inputSelect.value !== 'view') { inputSelect.value = 'view'; return; }
       inputEpoch++; inputMode = inputSelect.value; control = inputMode !== 'view';
       touches.clear(); startPoint = null; gesture = null; multiTouch = false; pendingMove = null;
       moveView = false; settings.hidden = keyboard.hidden = true; paint(); renderView();
     });
-    top.prepend(live);
+    dock.prepend(live); live.setAttribute('role', 'status');
     placeholder.prepend(h('div', 'rd-connect-icon', '▣'), h('h2', '', tp('Your desktop, within reach')),
       h('p', '', tp('Connect to view your laptop. Choose Touchpad for precise control.')));
     const paint = () => {
@@ -100,7 +101,9 @@ W['remote-desktop'] = {
       applyMonitor.disabled = !session.state?.owned || !canControl;
       keyboardButton.disabled = !running || !control || !canControl;
 
-      live.textContent = tp(running && visible() ? 'Screen shared' : 'View paused');
+      live.textContent = '';
+      live.setAttribute('aria-label', tp(running && visible() ? 'Screen shared' : 'View paused'));
+      live.title = live.getAttribute('aria-label');
       live.classList.toggle('on', running && visible());
       stage.classList.toggle('controlling', control && running);
       for (const item of toolbar.querySelectorAll('button, input')) item.disabled = !running || !control || !canControl;
@@ -271,6 +274,7 @@ W['remote-desktop'] = {
     const closeSettings = button('Close settings', () => { settings.hidden = true; }, settingsHead);
     closeSettings.textContent = '×'; closeSettings.setAttribute('aria-label', tp('Close settings'));
     settings.prepend(settingsHead); settings.append(viewbar);
+    dock.append(toggle);
     const speed = h('select', 'rd-speed'); speed.setAttribute('aria-label', tp('Refresh mode'));
     for (const [value, label] of [['160', 'Responsive'], ['750', 'Battery saver']]) { const option = h('option', '', tp(label)); option.value = value; speed.append(option); }
     speed.addEventListener('change', () => { refreshMs = Number(speed.value); });
@@ -285,7 +289,7 @@ W['remote-desktop'] = {
     const queueMove = () => { pendingMove = { ...pointer }; if (!moveBusy && !moveTimer) moveTimer = setTimeout(sendMove, 80); };
     const monitorMode = h('select', 'rd-monitor-mode'); monitorMode.setAttribute('aria-label', tp('Monitor mode'));
     for (const [value, label] of [['mirror', 'Mirror an existing screen'], ['extend', 'Use phone as extended monitor']]) { const option = h('option', '', tp(label)); option.value = value; option.disabled = value === 'extend'; monitorMode.append(option); }
-    placeholder.insertBefore(monitorMode, start);
+    settings.insertBefore(monitorMode, inputSelect);
     const monitorPanel = h('div', 'rd-monitor-panel'); settings.append(monitorPanel);
     const selectSetting = (label, values) => { const select = h('select', ''); select.setAttribute('aria-label', tp(label)); for (const [value, text] of values) { const option = h('option', '', tp(text)); option.value = value; select.append(option); } monitorPanel.append(select); return select; };
     const resolution = selectSetting('Monitor resolution', [['1280x720','1280 × 720'],['1920x1080','1920 × 1080'],['2560x1440','2560 × 1440'],['3840x2160','3840 × 2160']]);

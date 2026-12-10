@@ -23,6 +23,10 @@ async function start(page, control = true) {
   await expect.poll(() => box.locator('.rd-image').evaluate(image => image.naturalWidth)).toBe(1280);
   return box;
 }
+async function selectInput(box, value) {
+  await box.getByRole('button', { name: 'Viewer settings', exact: true }).click();
+  await box.getByRole('combobox', { name: 'Input mode' }).selectOption(value);
+}
 const inputs = page => page.evaluate(() => window.desktopRequests.filter(r => r.url.includes('/input')).map(r => JSON.parse(r.init.body)));
 async function touches(page, context, box) {
   const client = await context.newCDPSession(page);
@@ -53,7 +57,7 @@ test('one connection opens an immersive canvas with only a compact dock', async 
 test('keyboard needs control and sends Unicode privately', async ({ page }) => {
   const box = await start(page);
   await expect(box.getByRole('button', { name: 'Remote keyboard', exact: true })).toBeDisabled();
-  await box.getByRole('combobox', { name: 'Input mode' }).selectOption('touch');
+  await selectInput(box, 'touch');
   await box.getByRole('button', { name: 'Remote keyboard', exact: true }).click();
   await box.getByRole('textbox').fill('Español áéíóú');
   await box.getByRole('button', { name: 'Send text', exact: true }).click();
@@ -81,7 +85,7 @@ test('disabled sharing does not capture', async ({ page }) => {
 test('direct touch pinches and pans without clicks, then taps and drags accurately', async ({ page, context }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const box = await start(page);
-  await box.getByRole('combobox', { name: 'Input mode' }).selectOption('touch');
+  await selectInput(box, 'touch');
   const {x,y,send} = await touches(page, context, box);
   await send('touchStart', [[1,x-35,y],[2,x+35,y]]);
   await send('touchMove', [[1,x-70,y],[2,x+70,y]]); await send('touchEnd', []);
@@ -103,7 +107,7 @@ test('direct touch pinches and pans without clicks, then taps and drags accurate
 
 test('touchpad moves a relative cursor without dragging the laptop until double tap and hold', async ({ page, context }) => {
   const box = await start(page);
-  await box.getByRole('combobox', { name: 'Input mode' }).selectOption('trackpad');
+  await selectInput(box, 'trackpad');
   const {x,y,send} = await touches(page, context, box);
   await send('touchStart', [[1,x,y]]); await send('touchMove', [[1,x+70,y+20]]); await send('touchEnd', []);
   await expect.poll(async () => (await inputs(page)).length).toBeGreaterThan(0);
@@ -118,7 +122,7 @@ test('touchpad moves a relative cursor without dragging the laptop until double 
 });
 
 test('two-finger touchpad scroll does not pan or click', async ({ page, context }) => {
-  const box = await start(page); await box.getByRole('combobox', { name: 'Input mode' }).selectOption('trackpad');
+  const box = await start(page); await selectInput(box, 'trackpad');
   const {x,y,send}=await touches(page,context,box);
   await send('touchStart',[[1,x-30,y],[2,x+30,y]]); await send('touchMove',[[1,x-30,y-40],[2,x+30,y-40]]); await send('touchEnd',[]);
   await expect.poll(async ()=>(await inputs(page)).length).toBe(1);
@@ -126,7 +130,7 @@ test('two-finger touchpad scroll does not pan or click', async ({ page, context 
 });
 
 test('long press and cancellation are safe', async ({ page, context }) => {
-  const box = await start(page); await box.getByRole('combobox',{name:'Input mode'}).selectOption('touch');
+  const box = await start(page); await selectInput(box, 'touch');
   const {x,y,send}=await touches(page,context,box);
   await send('touchStart',[[1,x,y]]); await page.waitForTimeout(600); await send('touchEnd',[]);
   await expect.poll(async ()=>(await inputs(page)).length).toBe(1);
@@ -151,17 +155,25 @@ test('settings retain scaling but never offer the unstable virtual display', asy
 for (const viewport of [{width:820,height:360},{width:390,height:844}]) test(`canvas occupies the whole viewport at ${viewport.width}x${viewport.height}`,async ({page})=>{
   await page.setViewportSize(viewport); const box=await start(page);
   const stage=await box.locator('.rd-stage').boundingBox(); expect(stage.width).toBe(viewport.width);expect(stage.height).toBe(viewport.height);
-  const dock=await box.locator('.rd-dock').boundingBox();expect(dock.x).toBeGreaterThan(0);expect(dock.x+dock.width).toBeLessThan(viewport.width);
+  const dock=await box.locator('.rd-dock').boundingBox();expect(dock.x).toBeGreaterThan(viewport.width-70);expect(dock.width).toBeLessThanOrEqual(56);expect(dock.y+dock.height).toBeLessThan(viewport.height);
+  await expect(box.getByRole('combobox')).toHaveCount(0);
+  await page.screenshot({path:`/tmp/phonebox-sidebar-${viewport.width}.png`});
+  await box.getByRole('button',{name:'Viewer settings',exact:true}).click();
+  await expect(box.getByRole('combobox',{name:'Input mode'})).toBeVisible();
+  await expect(box.getByRole('combobox',{name:'Monitor mode'})).toBeVisible();
+  const panel=await box.locator('.rd-settings').boundingBox();expect(panel.x).toBeGreaterThanOrEqual(0);expect(panel.x+panel.width).toBeLessThanOrEqual(dock.x);expect(panel.y+panel.height).toBeLessThanOrEqual(viewport.height);
+  await page.screenshot({path:`/tmp/phonebox-sidebar-settings-${viewport.width}.png`});
 });
 
 test('Spanish viewer uses clear input modes',async ({page})=>{
   const box=await setup(page,true,true,'es');await box.getByRole('button',{name:'Conectar',exact:true}).click();
+  await box.locator('.rd-dock button').first().click();
   await expect(box.getByRole('combobox',{name:'Modo de control'})).toBeVisible();
   await expect(box.locator('.rd-input-mode option[value="touch"]')).toHaveText('Táctil');
 });
 
 test('resizing for the phone keyboard or rotation keeps the session and entered text',async ({page})=>{
-  const box=await start(page); await box.getByRole('combobox',{name:'Input mode'}).selectOption('touch');
+  const box=await start(page); await selectInput(box, 'touch');
   await box.getByRole('button',{name:'Remote keyboard',exact:true}).click();
   await box.getByRole('textbox').fill('Keep this text');
   await page.setViewportSize({width:780,height:230});
@@ -207,7 +219,9 @@ test('continuous VP8 video decodes through the paired fetch path and stops clean
 
 test('extended sessions bind media and input to their capability and new geometry generation',async ({page})=>{
   const box=await setup(page,true,true,'en',true);
-  await box.getByRole('combobox',{name:'Monitor mode'}).selectOption('extend');
+  await box.getByRole('button', { name: 'Viewer settings', exact: true }).click();
+  await box.getByRole('combobox', { name: 'Monitor mode' }).selectOption('extend');
+  await box.getByRole('button', { name: 'Close settings', exact: true }).click();
   await box.getByRole('button',{name:'Start desktop view',exact:true}).click();
   await expect.poll(()=>box.locator('.rd-image').evaluate(i=>i.naturalWidth)).toBe(1280);
   const messages=()=>page.evaluate(()=>window.desktopRequests.filter(r=>r.url.includes('/session')).map(r=>({body:JSON.parse(r.init.body),headers:r.init.headers})));
@@ -216,7 +230,7 @@ test('extended sessions bind media and input to their capability and new geometr
   expect(media.url).toContain('generation=1');expect(media.url).toContain('screen=Demo%20virtual');
   expect(media.init.headers['X-PhoneBox-Session']).toHaveLength(64);
   expect(media.url).not.toContain('a'.repeat(64));
-  await box.getByRole('combobox',{name:'Input mode'}).selectOption('touch');
+  await selectInput(box, 'touch');
   const rect=await box.locator('.rd-stage').boundingBox();await page.mouse.click(rect.x+rect.width/2,rect.y+rect.height/2);
   await expect.poll(async()=>(await inputs(page)).length).toBe(1);
   expect((await inputs(page))[0]).toMatchObject({generation:1,seq:1,screen:'Demo virtual'});
@@ -233,7 +247,9 @@ test('extended sessions bind media and input to their capability and new geometr
 test('failed extension never silently captures the primary monitor',async ({page})=>{
   const box=await setup(page,true,true,'en',true);
   await page.evaluate(()=>{const previous=window.fetch;window.fetch=(url,init)=>String(url).includes('/desktop/session')?Promise.resolve(new Response(JSON.stringify({error:'monitor_backend_unavailable'}),{status:409,headers:{'Content-Type':'application/json'}})):previous(url,init);});
-  await box.getByRole('combobox',{name:'Monitor mode'}).selectOption('extend');
+  await box.getByRole('button', { name: 'Viewer settings', exact: true }).click();
+  await box.getByRole('combobox', { name: 'Monitor mode' }).selectOption('extend');
+  await box.getByRole('button', { name: 'Close settings', exact: true }).click();
   await box.getByRole('button',{name:'Start desktop view',exact:true}).click();
   await expect(box.locator('.rd-note')).toContainText('backend is unavailable');
   expect(await page.evaluate(()=>window.desktopRequests.filter(r=>/\/(frame|stream)/.test(r.url)).length)).toBe(0);
