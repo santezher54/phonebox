@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest.mock import patch, Mock
 
 path=Path(__file__).resolve().parents[1]/'agent/PhoneBox.Agent/Unix/VirtualMonitorWorker.py'
 spec=importlib.util.spec_from_file_location('monitor_worker',path)
@@ -21,6 +22,20 @@ class Fake:
   if '--off' in args:self.ext=False
   return ''
 class MonitorTests(unittest.TestCase):
+ def test_evdi_can_connect_after_the_library_five_second_startup_wait(self):
+  queries=0
+  def query(args):
+   nonlocal queries
+   self.assertEqual(args,['/usr/bin/xrandr','--query'])
+   queries+=1
+   return BASE+('DVI-I-2-1 connected (normal)\n' if queries>66 else 'DVI-I-2-1 disconnected (normal)\n')
+  process=Mock();process.poll.return_value=None
+  worker=m.Monitor('/fixed/helper',execute=query)
+  worker.configure=Mock(return_value={'id':'DVI-I-2-1','width':1280,'height':720,'x':1920,'y':0})
+  with patch.object(m.os.path,'isdir',return_value=True),patch.object(m.os.path,'isfile',return_value=True),patch.object(m.subprocess,'Popen',return_value=process),patch.object(m.time,'sleep'):
+   rect=worker.open({'mode':'extend','backend':'evdi'})
+  self.assertEqual(rect['id'],'DVI-I-2-1');self.assertTrue(worker.owned)
+  worker.configure.assert_called_once()
  def test_mirror_never_changes_or_disables_an_existing_display(self):
   fake=Fake();worker=m.Monitor(execute=fake)
   rect=worker.open({'mode':'mirror','screen':'eDP-1'})

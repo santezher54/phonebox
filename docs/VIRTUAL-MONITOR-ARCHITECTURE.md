@@ -42,7 +42,7 @@ La selección se hace desde la configuración del widget en el anfitrión. El te
 
 Se admiten presets 1280×720, 1920×1080, 2560×1440 y 3840×2160; 30/60 Hz; derecha, izquierda, arriba, abajo o superpuesta; rotación normal, izquierda, derecha o invertida. XRandR puede rechazarlos según el controlador. Una petición aceptada devuelve la geometría real que X11 confirmó.
 
-En esta laptop, la salida DP desconectada rechazó la extensión en la prueba previa. EVDI sigue sin activarse. VKMS no se utiliza: la prueba anterior dejó la pantalla física negra. Tener NVIDIA disponible tampoco garantiza un monitor virtual utilizable.
+En esta laptop, la salida DP desconectada rechazó la extensión en la prueba previa. La prueba de EVDI del 10 de diciembre de 2026 creó una salida de 1280×720 a la derecha durante 20 segundos; la pantalla física conservó la imagen, confirmado por el usuario. La salida se retiró al cerrar el worker. Esta validación cubre un arranque de prueba, no habilita el controlador permanentemente ni certifica otros modos. VKMS no se utiliza: la prueba anterior dejó la pantalla física negra. Tener NVIDIA disponible tampoco garantiza un monitor virtual utilizable.
 
 ## Captura, calidad y entrada
 
@@ -63,7 +63,7 @@ El worker apaga únicamente su salida y elimina sus modos temporales. Intenta re
 ## Plan incremental y aceptación
 
 1. **Contrato y modo espejo:** sesiones privadas, generación, caducidad y pruebas con worker simulado. Implementado. Aceptación: ningún input con token, página, generación o secuencia incorrectos llega a X11.
-2. **Topología aislada:** backends existentes/XRandR/EVDI preparado y limpieza. Implementado en el prototipo y probado con XRandR simulado. Pendiente: validar físicamente EVDI en este equipo con recuperación y prueba temporal supervisada.
+2. **Topología aislada:** backends existentes/XRandR/EVDI preparado y limpieza. Implementado en el prototipo y probado con XRandR simulado. Prueba física de 20 segundos completada en este equipo a 1280×720, conservando la pantalla principal. Pendiente: aceptación desde Android y otros modos; la carga del controlador sigue limitada al arranque de prueba.
 3. **Vídeo:** mantener VP8 probado y añadir planes H264 CPU/NVENC y fMP4. Implementado. Pendiente: validar FFmpeg, decodificación Android, consumo y latencia en el hardware real; FFmpeg no estaba instalado durante esta integración.
 4. **Cliente y control:** ajustes de monitor, gesto/input ligado a generación, cierre al abandonar el visor y transporte Android. Implementado y cubierto por pruebas de navegador; falta la aceptación de pantalla extendida real con un APK de producción nuevo.
 5. **Producto:** medir latencia/fps/colas, recuperación de huérfanos, eventos XRandR, arrastre continuo y adaptación de bitrate. Pendiente. Publicar una actualización firmada solo después de estas pruebas físicas.

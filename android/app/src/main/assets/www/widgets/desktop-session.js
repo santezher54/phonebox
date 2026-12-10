@@ -11,10 +11,10 @@ export class DesktopSession {
   suffix() { return this.state ? '&' + new URLSearchParams(this.fields()) : ''; }
   async request(value, state = this.state, token = this.token) {
     const body = JSON.stringify({ ...value, ...(state ? { session: state.session, generation: state.generation } : {}) });
-    const ctl = new AbortController(), timeout = setTimeout(() => ctl.abort(), 12000);
+    const ctl = new AbortController(), timeout = setTimeout(() => ctl.abort(), 25000);
     try {
       const response = await fetch(this.endpoint, { method: 'POST', headers: { ...this.baseHeaders,
-        'Content-Type': 'application/json', 'X-PhoneBox-Desktop-Input': btoa(unescape(encodeURIComponent(body))),
+        'Content-Type': 'application/json', 'X-PhoneBox-Timeout': '25000', 'X-PhoneBox-Desktop-Input': btoa(unescape(encodeURIComponent(body))),
         ...(state ? { 'X-PhoneBox-Session': token } : {}) }, body, signal: ctl.signal });
       const reply = await response.json();
       if (!response.ok) throw new Error(reply.error || 'monitor_session_failed');

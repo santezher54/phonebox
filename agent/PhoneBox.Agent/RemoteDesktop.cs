@@ -77,7 +77,7 @@ public sealed class RemoteDesktop(ConfigStore config, VirtualMonitorSessions ses
             return Results.Json(new { supported = true, screens = state.GetProperty("screens"),
                 extensionAvailable = state.GetProperty("extensionAvailable").GetBoolean(),
                 virtualAvailable = state.GetProperty("virtualAvailable").GetBoolean(), virtualActive = state.GetProperty("virtualActive").GetBoolean(),
-                sessions = new { version = 1, maxSessions = 2, extendEnabled = config.Get().Pages.Any(p => p.Id == page && new AgentConfig { Pages = [p] }.Widgets(true).Any(w => w.Id == widget && w.Bool("allowVirtualMonitor") == true)), evdiPrepared = File.Exists("/sys/module/evdi/version") },
+                sessions = new { version = 1, maxSessions = 2, extendEnabled = config.Get().Pages.Any(p => p.Id == page && new AgentConfig { Pages = [p] }.Widgets(true).Any(w => w.Id == widget && w.Bool("allowVirtualMonitor") == true)), evdiPrepared = Directory.Exists("/sys/module/evdi") },
                 videoAvailable = ToolProcess.Find("gst-launch-1.0") is not null, h264Available = ToolProcess.Find("ffmpeg") is not null,
                 canControl = Xdo is not null && Allowed(config.Get(), page, widget, control: true) });
         }

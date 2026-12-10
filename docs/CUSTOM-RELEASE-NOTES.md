@@ -1,12 +1,10 @@
-PhoneBox Custom 0.11.9 corrige el desplazamiento en modo táctil.
+PhoneBox Custom 0.11.10 permite completar el arranque del backend EVDI.
 
-- Deslizar un dedo sube o baja el contenido de páginas y ventanas, en lugar de interpretarse siempre como un arrastre del ratón.
-- El puntero del anfitrión se coloca sobre la ventana tocada antes de enviar la rueda de desplazamiento.
-- El scroll se envía durante el movimiento del dedo, sin clic ni arrastre accidental al soltar.
-- Para arrastrar un elemento, mantén el dedo aproximadamente medio segundo antes de moverlo; el arrastre se aplica al soltar. Mantener sin mover conserva el clic derecho.
-- Dos dedos siguen moviendo la imagen ampliada, y pellizcar conserva el zoom. El panel táctil mantiene sus gestos existentes.
-- Se conserva la barra lateral minimalista de la versión 0.11.8.
+- El worker espera hasta ocho segundos de sondeo para descubrir la salida, en lugar de tres. En la laptop de prueba el helper tarda unos 6,5 segundos en conectarla.
+- Se amplían los plazos de control a 20 segundos en el agente y 25 segundos en el visor Android.
+- La detección de EVDI comprueba el directorio del módulo cargado; el archivo opcional de versión no siempre existe.
+- Se conservan el scroll táctil de 0.11.9, la barra lateral y el cierre automático de las sesiones.
 
-Actualiza PhoneBox Custom sin desinstalar. La identidad del paquete, firma y vinculación se conservan.
+Prueba física completada: pantalla virtual 1280×720 a la derecha de eDP-1 durante 20 segundos. El usuario confirmó que la laptop conservó la imagen normal. Al cerrar la prueba volvió a quedar solo la pantalla principal.
 
-La extensión real sigue requiriendo un backend compatible preparado en X11. Esta versión no instala ni activa controladores.
+Actualiza APK y agente. En la laptop de prueba la extensión se habilitará para el widget existente con EVDI como backend. El controlador se cargó por una prueba de un solo arranque; esta actualización no cambia esa prueba a carga permanente. Otros modos y la reproducción en Android aún deben comprobarse.

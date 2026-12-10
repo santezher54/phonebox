@@ -47,7 +47,7 @@ public sealed class VirtualMonitorSessions : BackgroundService
         }
         public async Task<JsonElement> Request(object request, CancellationToken ct)
         {
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct); deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct); deadline.CancelAfter(TimeSpan.FromSeconds(20));
             await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(request, Json).AsMemory(), deadline.Token);
             await process.StandardInput.FlushAsync(deadline.Token);
             var line = await process.StandardOutput.ReadLineAsync(deadline.Token);

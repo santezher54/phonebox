@@ -1,4 +1,4 @@
-# EVDI compatibility trial — prepared, not installed
+# EVDI one-boot compatibility trial
 
 The Intel/NVIDIA Mint laptop is running kernel `7.0.0-43-generic`. VKMS previously
 caused a black screen; a separate Intel DP-1 trial was rejected and reverted. The
@@ -53,3 +53,20 @@ for a different kernel. Rebuild after a kernel upgrade.
 
 Sources: [official EVDI release](https://github.com/DisplayLink/evdi/releases/tag/v1.15.1),
 [EVDI module setup and hotplug warning](https://github.com/DisplayLink/evdi/blob/main/module/README.md).
+
+## First hardware result — 2026-12-10
+
+The user authorized staging the one-boot trial and subsequently rebooted. The unit
+loaded EVDI before Xorg; the user confirmed the physical laptop screen was normal.
+An initial PhoneBox attempt timed out because the helper needed about 6.5 seconds
+to connect, beyond the worker's original three-second discovery window. The worker
+now allows eight seconds of polling, with a 20-second RPC deadline and 25-second
+client deadline. Backend detection checks the loaded module directory rather than
+an optional sysfs version file.
+
+With that correction, a supervised 20-second trial created `DVI-I-2-1` at
+1280×720, offset +1920+0, alongside primary `eDP-1` at 1920×1080. The user
+confirmed the physical image remained normal. Closing the worker removed the
+additional active monitor. This does not enable persistent module loading or
+validate all resolutions, frame rates or phone playback. The earlier preparation
+notes above describe the bundle before installation.

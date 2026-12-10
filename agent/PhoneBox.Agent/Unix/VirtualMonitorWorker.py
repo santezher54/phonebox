@@ -92,7 +92,7 @@ class Monitor:
             if not os.path.isdir('/sys/module/evdi') or not self.helper or not os.path.isfile(self.helper):
                 raise ValueError('EVDI must be prepared locally before starting an extended session')
             self.process = subprocess.Popen([self.helper, '--run'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            for _ in range(30):
+            for _ in range(80):
                 time.sleep(.1)
                 after = self.state()
                 found = next((s for s in after.values() if s['connected'] and not s['primary'] and
