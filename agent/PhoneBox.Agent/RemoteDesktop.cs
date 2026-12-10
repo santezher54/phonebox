@@ -12,6 +12,8 @@ public sealed class RemoteDesktop(ConfigStore config)
     private byte[]? picture;
     private string? pictureScreen;
     private long pictureAt;
+    private JsonElement? inputScreens;
+    private long inputScreensAt;
     private static readonly Lazy<string> Script = new(() =>
     {
         using var stream = AppPaths.Resource("desktop-bridge.py") ?? throw new IOException("Missing desktop helper");
@@ -37,7 +39,7 @@ public sealed class RemoteDesktop(ConfigStore config)
 
     internal static bool ValidInput(DesktopInput value) => value.Action switch
     {
-        "click" or "rightclick" or "doubleclick" => Point(value.X, value.Y),
+        "move" or "click" or "rightclick" or "doubleclick" => Point(value.X, value.Y),
         "drag" => Point(value.X, value.Y) && Point(value.EndX, value.EndY),
         "scroll" => value.Delta is >= -5 and <= 5 && value.Delta != 0,
         "key" => value.Key is not null && Keys.ContainsKey(value.Key),
@@ -89,7 +91,7 @@ public sealed class RemoteDesktop(ConfigStore config)
         try
         {
             var now = Environment.TickCount64;
-            if (picture is null || pictureScreen != screen || now - pictureAt > 500)
+            if (picture is null || pictureScreen != screen || now - pictureAt > 80)
             {
                 var frame = await Helper(new { action = "frame", screen }, ctx.RequestAborted);
                 picture = Convert.FromBase64String(frame.GetProperty("jpeg").GetString()!);
@@ -131,9 +133,13 @@ public sealed class RemoteDesktop(ConfigStore config)
             if (tool is null) return Results.BadRequest(new { error = "Install xdotool on the laptop to enable input." });
             switch (value.Action)
             {
-                case "click": case "rightclick": case "doubleclick": case "drag":
-                    var state = await Helper(new { action = "status" }, ct);
-                    var monitor = state.GetProperty("screens").EnumerateArray().FirstOrDefault(s => s.GetProperty("id").GetString() == value.Screen);
+                case "move": case "click": case "rightclick": case "doubleclick": case "drag":
+                    var now = Environment.TickCount64;
+                    if (inputScreens is null || now - inputScreensAt > 500) {
+                        var state = await Helper(new { action = "status" }, ct);
+                        inputScreens = state.GetProperty("screens").Clone(); inputScreensAt = now;
+                    }
+                    var monitor = inputScreens.Value.EnumerateArray().FirstOrDefault(s => s.GetProperty("id").GetString() == value.Screen);
                     if (monitor.ValueKind != JsonValueKind.Object) return Results.BadRequest(new { error = "Unknown display" });
                     var x = monitor.GetProperty("x").GetInt32() + (int)Math.Round(value.X!.Value * (monitor.GetProperty("width").GetInt32() - 1));
                     var y = monitor.GetProperty("y").GetInt32() + (int)Math.Round(value.Y!.Value * (monitor.GetProperty("height").GetInt32() - 1));
@@ -145,6 +151,7 @@ public sealed class RemoteDesktop(ConfigStore config)
                         args.AddRange(["mousedown", "1", "sleep", "0.06", "mousemove", "--sync", endX.ToString(CultureInfo.InvariantCulture), endY.ToString(CultureInfo.InvariantCulture), "mouseup", "1"]);
                         break;
                     }
+                    if (value.Action == "move") break;
                     args.Add("click");
                     if (value.Action == "doubleclick") args.AddRange(["--repeat", "2", "--delay", "100"]);
                     args.Add(value.Action == "rightclick" ? "3" : "1");

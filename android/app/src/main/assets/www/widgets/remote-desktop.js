@@ -8,17 +8,31 @@ W['remote-desktop'] = {
     const query = new URLSearchParams({ page: page.id, widget: w.id });
     const path = '/desktop/';
     const top = h('div', 'rd-top');
-    const title = h('strong', '', tp('Remote desktop'));
     const live = h('span', 'rd-live', tp('View paused'));
     const note = h('div', 'rd-note', tp('Start the view to share the laptop screen.'));
     const display = h('select', 'rd-display');
     display.setAttribute('aria-label', tp('Choose display'));
     const stage = h('div', 'rd-stage');
     const image = h('img', 'rd-image'); image.alt = tp('Laptop screen'); image.draggable = false;
-    const placeholder = h('div', 'rd-placeholder', tp('Your laptop screen will appear here'));
+    const placeholder = h('div', 'rd-placeholder');
     stage.append(image, placeholder);
+    const dock = h('div', 'rd-dock');
+    const settings = h('section', 'rd-settings'); settings.hidden = true;
+    settings.setAttribute('aria-label', tp('Viewer settings'));
+    const settingsHead = h('div', 'rd-settings-head'); settingsHead.append(h('strong', '', tp('Viewer settings')));
+    const keyboard = h('section', 'rd-keyboard'); keyboard.hidden = true;
+    keyboard.setAttribute('aria-label', tp('Remote keyboard'));
     const toolbar = h('div', 'rd-toolbar');
-    let running = false, control = false, canControl = false, virtualAvailable = false, virtualActive = false, alive = true, timer = 0, controller = null;
+    const cursor = h('div', 'rd-cursor'); cursor.hidden = true; stage.append(cursor);
+    let inputMode = 'view', pointer = { x: .5, y: .5 }, pendingMove = null, moveBusy = false, moveTimer = 0;
+    let refreshMs = 160, lastTap = 0, inputEpoch = 0, inputChain = Promise.resolve();
+    const inputSelect = h('select', 'rd-input-mode'); inputSelect.setAttribute('aria-label', tp('Input mode'));
+    for (const [value, label] of [['view', 'View only'], ['touch', 'Direct touch'], ['trackpad', 'Touchpad']]) {
+      const option = h('option', '', tp(label)); option.value = value; inputSelect.append(option);
+    }
+    dock.append(inputSelect);
+
+    let running = false, control = false, canControl = false, alive = true, timer = 0, controller = null;
     const screenSizes = new Map();
     let currentUrl = '', epoch = 0, inflight = false, startPoint = null, mode = 'click';
     const visible = () => alive && box.isConnected && !document.hidden && pages[curPage] === page
@@ -29,38 +43,50 @@ W['remote-desktop'] = {
       element.addEventListener('click', fn); parent.append(element); return element;
     };
     const clearImage = () => {
-      image.removeAttribute('src'); placeholder.hidden = false;
+      image.removeAttribute('src'); placeholder.hidden = running;
       if (currentUrl) URL.revokeObjectURL(currentUrl);
       currentUrl = '';
     };
     const stop = () => {
-      running = false; control = false; epoch++;
+      inputEpoch++; running = false; control = false; inputMode = 'view'; epoch++; pendingMove = null; clearTimeout(moveTimer); settings.hidden = keyboard.hidden = true; if (expanded) resizeView(false);
       clearTimeout(timer); timer = 0; if (controller) controller.abort();
       startPoint = null; touches.clear(); gesture = null; multiTouch = false; clearImage(); paint();
     };
     const start = button('Start desktop view', () => {
       if (running) { stop(); return; }
       if (!display.value) { say(tp('No display is available. Refresh the display list.')); return; }
-      running = true; paint(); poll();
-    }, top);
-    const toggle = button('View only', () => {
-      if (!canControl || !running) return;
-      control = !control; touches.clear(); startPoint = null; gesture = null; multiTouch = false; paint();
-    }, top);
-    top.prepend(title, live); top.append(display);
+      running = true; resizeView(true); paint(); poll();
+    }, placeholder);
+    const toggle = button('Stop desktop view', () => { stop(); }, top);
+    inputSelect.addEventListener('change', () => {
+      if (!canControl && inputSelect.value !== 'view') { inputSelect.value = 'view'; return; }
+      inputEpoch++; inputMode = inputSelect.value; control = inputMode !== 'view';
+      touches.clear(); startPoint = null; gesture = null; multiTouch = false; pendingMove = null;
+      moveView = false; settings.hidden = keyboard.hidden = true; paint(); renderView();
+    });
+    top.prepend(live);
+    placeholder.prepend(h('div', 'rd-connect-icon', '▣'), h('h2', '', tp('Your desktop, within reach')),
+      h('p', '', tp('Connect to view your laptop. Choose Touchpad for precise control.')));
     const paint = () => {
-      start.textContent = tp(running ? 'Stop desktop view' : 'Start desktop view');
-      toggle.textContent = tp(control ? 'Control enabled' : 'View only');
-      toggle.disabled = !running || !canControl;
-      toggle.setAttribute('aria-pressed', String(control));
+      box.classList.toggle('rd-connected', running);
+      inputSelect.value = control ? inputMode : 'view';
+      for (const option of inputSelect.options) option.disabled = option.value !== 'view' && !canControl;
+      inputSelect.disabled = !running;
+      cursor.hidden = !(running && control && inputMode === 'trackpad');
+      keyboardButton.disabled = !running || !control || !canControl;
+
       live.textContent = tp(running && visible() ? 'Screen shared' : 'View paused');
       live.classList.toggle('on', running && visible());
       stage.classList.toggle('controlling', control && running);
       for (const item of toolbar.querySelectorAll('button, input')) item.disabled = !running || !control || !canControl;
-      if (extendButton) extendButton.disabled = !running || !control || !canControl || !virtualAvailable;
-      if (stopExtensionButton) stopExtensionButton.disabled = !running || !control || !canControl || !virtualActive;
+
     };
-    const command = async value => {
+    const command = value => {
+      const stamp = inputEpoch, screen = display.value;
+      const task = inputChain.then(() => stamp === inputEpoch && screen === display.value ? sendCommand(value) : false);
+      inputChain = task.catch(() => false); return task;
+    };
+    const sendCommand = async value => {
       if (!running || !control || !canControl || !visible()) return false;
       const request = new AbortController(), timeout = setTimeout(() => request.abort(), 15000);
       try {
@@ -70,7 +96,7 @@ W['remote-desktop'] = {
             'X-PhoneBox-Desktop-Input': btoa(unescape(encodeURIComponent(body))) },
           body, signal: request.signal });
         if (!response.ok) throw new Error('input');
-        say(''); return true;
+        if (value.action !== 'move') say(''); return true;
       } catch (_) { say(tp('The laptop could not perform this action.')); return false; }
       finally { clearTimeout(timeout); }
     };
@@ -87,18 +113,18 @@ W['remote-desktop'] = {
         if ([...display.options].some(item => item.value === old)) display.value = old;
         canControl = !!result.canControl;
         if (!canControl) control = false;
-        if (old && old !== display.value) {
+        if (old && old !== display.value) { inputEpoch++; pendingMove = null; pointer = { x: .5, y: .5 };
           control = false; epoch++; touches.clear(); startPoint = null;
           if (controller) controller.abort(); clearImage(); resetView();
         }
-        virtualAvailable = !!result.virtualAvailable; virtualActive = !!result.virtualActive;
         if (!result.supported) say(tp('Desktop sharing needs Linux X11, Python Pillow and permission in the widget settings.'));
-        else say(tp('Pinch to zoom. Use two fingers or Move view to pan. Enable control to tap or drag.'));
+        else say('');
         paint();
       } catch (_) { say(tp('Enable desktop sharing in this widget on the laptop, then refresh.')); }
     };
-    button('Refresh displays', load, top);
-    display.addEventListener('change', () => { resetView(); touches.clear(); startPoint = null; epoch++; control = false; if (controller) controller.abort(); clearImage(); paint(); });
+    button('Refresh displays', load, settings);
+    settings.append(display);
+    display.addEventListener('change', () => { inputEpoch++; pendingMove = null; pointer = { x: .5, y: .5 }; resetView(); touches.clear(); startPoint = null; epoch++; control = false; if (controller) controller.abort(); clearImage(); paint(); });
     async function poll() {
       clearTimeout(timer); timer = 0;
       if (!running || !visible() || inflight) return;
@@ -120,7 +146,7 @@ W['remote-desktop'] = {
       } finally {
         clearTimeout(timeout); inflight = false;
         if (controller === request) controller = null;
-        if (alive && running && visible()) timer = setTimeout(poll, 750);
+        if (alive && running && visible()) timer = setTimeout(poll, refreshMs);
       }
     }
     // One geometry is used for painting, pinch anchors and remote hit testing.
@@ -135,7 +161,7 @@ W['remote-desktop'] = {
     }
     const zoomLabel = h('output', 'rd-zoom-label', '100%');
     const zoomSlider = h('input', 'rd-zoom'); zoomSlider.type = 'range';
-    zoomSlider.min = '50'; zoomSlider.max = '800'; zoomSlider.step = '10'; zoomSlider.value = '100';
+    zoomSlider.min = '50'; zoomSlider.max = '800'; zoomSlider.step = '1'; zoomSlider.value = '100';
     zoomSlider.setAttribute('aria-label', tp('Canvas zoom'));
     const geometry = () => {
       const bounds = stage.getBoundingClientRect();
@@ -153,6 +179,8 @@ W['remote-desktop'] = {
         image.style.width = `${g.width}px`; image.style.height = `${g.height}px`;
         image.style.left = `${(g.rect.width - g.width) / 2 + panX}px`; image.style.top = `${(g.rect.height - g.height) / 2 + panY}px`;
       }
+      const cg = geometry();
+      if (cg) { cursor.style.left = `${cg.left + pointer.x * cg.width}px`; cursor.style.top = `${cg.top + pointer.y * cg.height}px`; }
       zoomSlider.value = String(Math.round(zoom * 100)); zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
     };
     const point = event => {
@@ -187,11 +215,6 @@ W['remote-desktop'] = {
     viewbar.prepend(sizing);
     zoomSlider.addEventListener('input', () => setZoom(Number(zoomSlider.value) / 100));
     button('Reset view', resetView, viewbar);
-    const panButton = button('Move view', () => {
-      moveView = !moveView; touches.clear(); gesture = null; multiTouch = false; startPoint = null;
-      panButton.setAttribute('aria-pressed', String(moveView));
-    }, viewbar);
-    panButton.setAttribute('aria-pressed', 'false');
     const resizeView = on => {
       if (on === expanded) return;
       expanded = on;
@@ -206,12 +229,27 @@ W['remote-desktop'] = {
       expandButton.setAttribute('aria-pressed', String(on));
       renderView();
     };
-    const expandButton = button('Expand view', () => resizeView(!expanded), top);
-    const controlsButton = button('Hide controls', () => {
-      toolbar.hidden = !toolbar.hidden;
-      controlsButton.textContent = tp(toolbar.hidden ? 'Show controls' : 'Hide controls');
-      renderView();
-    }, top);
+    const expandButton = button('Expand view', () => resizeView(!expanded), settings);
+    const menuButton = button('Viewer settings', () => { settings.hidden = !settings.hidden; keyboard.hidden = true; }, dock);
+    menuButton.textContent = '☰'; menuButton.setAttribute('aria-label', tp('Viewer settings'));
+    const fitButton = button('Fit screen', resetView, dock); fitButton.textContent = '⤢'; fitButton.setAttribute('aria-label', tp('Fit screen'));
+    const keyboardButton = button('Remote keyboard', () => { keyboard.hidden = !keyboard.hidden; settings.hidden = true; if (!keyboard.hidden) text.focus(); }, dock);
+    keyboardButton.textContent = '⌨'; keyboardButton.setAttribute('aria-label', tp('Remote keyboard'));
+    const closeSettings = button('Close settings', () => { settings.hidden = true; }, settingsHead);
+    closeSettings.textContent = '×'; closeSettings.setAttribute('aria-label', tp('Close settings'));
+    settings.prepend(settingsHead); settings.append(viewbar);
+    const speed = h('select', 'rd-speed'); speed.setAttribute('aria-label', tp('Refresh mode'));
+    for (const [value, label] of [['160', 'Responsive'], ['750', 'Battery saver']]) { const option = h('option', '', tp(label)); option.value = value; speed.append(option); }
+    speed.addEventListener('change', () => { refreshMs = Number(speed.value); });
+    settings.append(speed, h('p', 'rd-gesture-help', tp('Touchpad: slide to move, tap to click, hold for right click. Two fingers scroll; pinch to zoom. Double tap and hold to drag.')));
+    settings.append(h('p', 'rd-gesture-help', tp('Direct touch: tap a target, drag to move it, hold for right click. Two fingers move the view; pinch to zoom.')));
+    const sendMove = async () => {
+      clearTimeout(moveTimer); moveTimer = 0;
+      if (moveBusy || !pendingMove || !control || !running || !visible()) return;
+      const target = pendingMove; pendingMove = null; moveBusy = true;
+      try { await command({ action: 'move', ...target }); } finally { moveBusy = false; if (pendingMove) moveTimer = setTimeout(sendMove, 80); }
+    };
+    const queueMove = () => { pendingMove = { ...pointer }; if (!moveBusy && !moveTimer) moveTimer = setTimeout(sendMove, 80); };
     const closeExpanded = event => { if (expanded) { resizeView(false); event.preventDefault(); } };
     document.addEventListener('phonebox:close-remote-view', closeExpanded);
     image.addEventListener('load', renderView);
@@ -228,10 +266,10 @@ W['remote-desktop'] = {
       try { stage.setPointerCapture(event.pointerId); } catch (_) {}
       if (touches.size > 1) {
         multiTouch = true; startPoint = null;
-        const mid = centre(); gesture = { ...mid, zoom, anchor: point({ clientX: mid.x, clientY: mid.y }) };
+        const mid = centre(); gesture = { ...mid, lastY: mid.y, scrolling: false, zoom, anchor: point({ clientX: mid.x, clientY: mid.y }) };
       } else {
         multiTouch = false;
-        startPoint = { remote: point(event), x: event.clientX, y: event.clientY, at: performance.now(), panX, panY, moved: false };
+        startPoint = { pointer: { ...pointer }, drag: inputMode === 'trackpad' && performance.now() - lastTap < 320, remote: inputMode === 'trackpad' ? { ...pointer } : point(event), x: event.clientX, y: event.clientY, at: performance.now(), panX, panY, moved: false };
       }
     });
     stage.addEventListener('pointermove', event => {
@@ -240,6 +278,13 @@ W['remote-desktop'] = {
       touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (touches.size >= 2 && gesture) {
         const mid = centre();
+        if (inputMode === 'trackpad' && control && !gesture.pinching && Math.abs(mid.distance - gesture.distance) < 18) {
+          const dy = mid.y - gesture.lastY;
+          if (Math.abs(dy) >= 24) { command({ action: 'scroll', delta: dy > 0 ? -2 : 2 }); gesture.lastY = mid.y; gesture.scrolling = true; }
+          return;
+        }
+        if (gesture.scrolling) return;
+        gesture.pinching = true;
         zoom = Math.max(.5, Math.min(8, gesture.zoom * mid.distance / Math.max(1, gesture.distance)));
         const g = geometry();
         if (g && gesture.anchor) {
@@ -250,7 +295,11 @@ W['remote-desktop'] = {
       } else if (startPoint && !multiTouch) {
         const dx = event.clientX - startPoint.x, dy = event.clientY - startPoint.y;
         startPoint.moved = startPoint.moved || Math.hypot(dx, dy) > 8;
-        if (moveView || !control) { panX = startPoint.panX + dx; panY = startPoint.panY + dy; renderView(); }
+        if (inputMode === 'trackpad' && control) {
+          const rect = stage.getBoundingClientRect();
+          pointer = { x: Math.max(0, Math.min(1, startPoint.pointer.x + dx / rect.width)), y: Math.max(0, Math.min(1, startPoint.pointer.y + dy / rect.height)) };
+          renderView(); if (!startPoint.drag) queueMove();
+        } else if (moveView || !control) { panX = startPoint.panX + dx; panY = startPoint.panY + dy; renderView(); }
       }
     });
     const releasePointer = (event, cancelled = false) => {
@@ -259,13 +308,18 @@ W['remote-desktop'] = {
       touches.delete(event.pointerId);
       const begin = startPoint; startPoint = null;
       if (!cancelled && !multiTouch && !moveView && control && running && begin?.remote) {
-        const end = point(event);
+        const end = inputMode === 'trackpad' ? { ...pointer } : point(event);
         if (end) {
           const dragged = begin.moved || Math.hypot(event.clientX - begin.x, event.clientY - begin.y) > 8;
           const action = !dragged && mode === 'click' && performance.now() - begin.at >= 550 ? 'rightclick' : mode;
+          if (inputMode === 'trackpad' && dragged && !begin.drag) { queueMove(); }
+          else {
+          pendingMove = null; clearTimeout(moveTimer); moveTimer = 0;
           command(dragged && mode === 'click'
             ? { action: 'drag', x: begin.remote.x, y: begin.remote.y, endX: end.x, endY: end.y }
             : { action, x: end.x, y: end.y });
+          }
+          if (!dragged) lastTap = performance.now();
         }
       }
       if (!touches.size) { multiTouch = false; gesture = null; }
@@ -283,42 +337,18 @@ W['remote-desktop'] = {
     stage.addEventListener('contextmenu', event => event.preventDefault());
     // Keep touch gestures inside the canvas, including the pager's legacy touch handlers.
     for (const name of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) stage.addEventListener(name, event => event.stopPropagation(), { passive: true });
-    const modes = [['Click', 'click'], ['Right click', 'rightclick'], ['Double click', 'doubleclick']];
-    for (const [label, value] of modes) {
-      const item = button(label, () => {
-        mode = value;
-        for (const other of toolbar.querySelectorAll('[data-mode]')) other.classList.toggle('selected', other.dataset.mode === mode);
-      });
-      item.dataset.mode = value; item.classList.toggle('selected', value === mode);
-    }
-    button('Scroll up', () => command({ action: 'scroll', delta: -3 }));
-    button('Scroll down', () => command({ action: 'scroll', delta: 3 }));
     for (const [label, key] of [['Enter', 'Enter'], ['Backspace', 'Backspace'], ['Tab', 'Tab'], ['Escape', 'Escape'], ['Switch app', 'SwitchApp'], ['Copy', 'Copy'], ['Paste', 'Paste']]) {
       button(label, () => command({ action: 'key', key }));
     }
-    button('Display settings', () => command({ action: 'display-settings' }));
-    const extendButton = button('Extend desktop', async () => {
-      if (await command({ action: 'extend' })) {
-        epoch++; control = false; if (controller) controller.abort(); clearImage(); await load();
-        const virtual = [...display.options].find(option => /^Virtual-/.test(option.value));
-        if (virtual) display.value = virtual.value;
-        paint();
-      }
-    });
-    const stopExtensionButton = button('Stop second screen', async () => {
-      if (await command({ action: 'stop-extension' })) {
-        epoch++; control = false; if (controller) controller.abort(); clearImage(); await load(); paint();
-      }
-    });
-    button('Move window right', () => command({ action: 'key', key: 'MoveRight' }));
-    button('Move window left', () => command({ action: 'key', key: 'MoveLeft' }));
     const text = h('input', 'rd-text'); text.type = 'text'; text.maxLength = 500;
     text.placeholder = tp('Text to send'); text.setAttribute('aria-label', tp('Text to send'));
-    text.autocomplete = 'off'; text.spellcheck = false; toolbar.append(text);
-    button('Send text', async () => { if (text.value && await command({ action: 'text', text: text.value })) text.value = ''; });
-    const hide = () => { if (document.hidden) { epoch++; if (controller) controller.abort(); clearImage(); } };
+    text.autocomplete = 'off'; text.spellcheck = false; keyboard.append(text);
+    keyboard.append(toolbar);
+    button('Send text', async () => { if (text.value && await command({ action: 'text', text: text.value })) text.value = ''; }, keyboard);
+    button('Close keyboard', () => { keyboard.hidden = true; text.blur(); }, keyboard);
+    const hide = () => { if (document.hidden) { inputEpoch++; touches.clear(); startPoint = null; gesture = null; multiTouch = false; pendingMove = null; clearTimeout(moveTimer); epoch++; if (controller) controller.abort(); clearImage(); } };
     document.addEventListener('visibilitychange', hide);
-    box.append(top, viewbar, stage, toolbar, note); paint(); load();
+    box.append(stage, top, dock, settings, keyboard, note); paint(); load();
     return {
       update() {
         if (!visible()) { if (expanded) resizeView(false); if (currentUrl) { epoch++; if (controller) controller.abort(); clearImage(); } paint(); return; }

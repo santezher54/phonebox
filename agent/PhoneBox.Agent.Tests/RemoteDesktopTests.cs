@@ -57,6 +57,8 @@ public class RemoteDesktopTests
         Assert.False(RemoteDesktop.ValidInput(new("shell", Text: "anything")));
         Assert.False(RemoteDesktop.ValidInput(new("key", Key: "ctrl+alt+Delete;anything")));
         Assert.False(RemoteDesktop.ValidInput(new("key", Key: "exec")));
+        Assert.True(RemoteDesktop.ValidInput(new("move", X: .5, Y: .5)));
+        Assert.False(RemoteDesktop.ValidInput(new("move", X: 1.5, Y: .5)));
         Assert.True(RemoteDesktop.ValidInput(new("key", Key: "Enter")));
         Assert.True(RemoteDesktop.ValidInput(new("key", Key: "SwitchApp")));
         Assert.False(RemoteDesktop.ValidInput(new("scroll", Delta: 10000)));

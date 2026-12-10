@@ -6,41 +6,37 @@ existing paired TLS connection, not a public VNC server. This first version send
 approximately one JPEG snapshot per second; it is for desktop controls and light
 work, not video playback or fast games.
 
-## Try it
+## Try the immersive viewer (Custom 0.11.4)
 
-1. Install the matching Custom APK and Linux agent. Add the **Remote desktop**
-   template to the layout. The widget's sharing and control options are off by
-   default; enable them explicitly on the laptop.
-2. Open that page on the paired phone and press **Start desktop view**.
-3. Select `eDP-1` to mirror the laptop. **View only** switches to control mode
-   when the widget's control permission is enabled. Tap to click; drag and release
-   to move; the toolbar offers right/double click, scrolling, keys and text.
-4. On separately validated hardware with an existing virtual output, press **Extend desktop** to enable a detected
-   virtual output at 1280 × 720 to the right of the primary display. The view
-   selects the virtual output. Switch back to control mode to interact with it.
-5. Move a window right from the laptop or use **Move window right** after focusing
-   it, then select the virtual display. **Stop second screen** disables only the
-   virtual output. **Stop desktop view** stops screen capture.
+Install the matching phone APK and Linux agent, then open **Pantallas** and press
+**Connect**. The canvas fills the app viewport automatically; only a compact dock
+and connection status sit over the image. Disconnect stops capture and restores
+the panel. Android Back or Escape exits the enlarged view.
 
-Changing the selected display or changing extension mode returns the view to
-view-only mode. It does not silently send input to a different screen.
+The dock's input selector makes the permission state explicit:
 
-## Canvas zoom and touch controls (Custom 0.11.3)
+- **View only**: inspect the display; no input reaches the laptop.
+- **Direct touch**: tap a target to click it, hold for a right click, or drag then
+  release to move an object. Two fingers pan the canvas; pinch to zoom.
+- **Touchpad**: slide one finger to move a relative pointer; tap anywhere to click
+  at the pointer, hold for a right click, and use two fingers to scroll. Double tap
+  then hold and drag moves an object when released. Pinch still zooms the canvas.
 
-- **Fit screen** keeps the whole display visible. **Fill canvas** fills the area
-  while preserving proportions and cropping its edges. **Actual size** uses the
-  display's reported pixel dimensions, within the zoom limit.
-- Change zoom from 50% to 800% with the slider or buttons. Pinch with two fingers
-  to zoom around their centre. Two fingers move the zoomed view without sending
-  clicks to the laptop. **Move view** lets one finger move the view as well.
-- With control enabled and Move view off, tap to click and drag then release to
-  drag on the laptop. Hold still for a right click; Double click remains available
-  in the toolbar. Touch gestures never navigate to another panel page.
-- **Expand view** uses the whole app viewport. Hide the controls for more canvas.
-  Exit using its button, Android Back or Escape. This expands the phone's view;
-  it does not change the laptop's resolution or activate a virtual display.
-- The source remains a bounded JPEG snapshot (up to 1280 × 900); zoom enlarges
-  that image and does not add pixels or improve the approximately one-frame-per-second refresh rate.
+Control modes require the separate laptop widget control permission. A small
+local cursor gives immediate touchpad feedback; mouse movement requests are
+coalesced and serialized with clicks. Pending inputs are discarded when modes,
+displays or visibility change. No remote mouse button is left held between requests.
+
+**Keyboard** opens a separate text entry sheet and common keys. **Fit screen**
+restores the whole display. The menu holds display selection, 50–800% scaling,
+Fit/Fill/Actual size and Responsive/Battery saver refresh settings. The controls
+follow [spacedesk's documented absolute/relative interaction model](https://manual.spacedesk.net/MouseKeyboardTouchscreenAndPenIn.html);
+this project does not use its proprietary driver or streaming engine.
+
+Responsive mode waits 160 ms after each completed snapshot, Battery saver 750 ms.
+Actual rate depends on capture time and the network. This remains bounded JPEG
+capture (up to 1280 × 900), not video streaming. Zoom adds no source pixels and
+remote drags are applied on release. No virtual display driver is enabled by the UI.
 
 ## Laptop prerequisites
 
