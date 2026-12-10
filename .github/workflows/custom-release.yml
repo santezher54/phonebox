@@ -99,6 +99,19 @@ jobs:
           cp "$apk" "dist/custom-update/PhoneBox-$VERSION.apk"
           cd dist/custom-update
           sha256sum "PhoneBox-$VERSION.apk" > "SHA256SUMS-$VERSION.txt"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Test and publish the matching Linux agent
+        env:
+          VERSION: ${{ steps.metadata.outputs.version }}
+        run: |
+          python3 tools/test-desktop-bridge.py
+          dotnet test agent/PhoneBox.Agent.Tests --filter 'FullyQualifiedName~Pairing|FullyQualifiedName~RemoteDesktop' --nologo
+          dotnet publish agent/PhoneBox.Agent -c Release -f net10.0 -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:Version="$VERSION" -o out --nologo
+          (cd out && zip -q -r "../dist/custom-update/PhoneBoxAgent-$VERSION-linux-x64.zip" .)
+          cd dist/custom-update
+          sha256sum "PhoneBox-$VERSION.apk" "PhoneBoxAgent-$VERSION-linux-x64.zip" > "SHA256SUMS-$VERSION.txt"
       - name: Publish update
         env:
           GH_TOKEN: ${{ github.token }}

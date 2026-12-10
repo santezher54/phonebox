@@ -24,6 +24,7 @@ public sealed class RemoteDesktop(ConfigStore config)
         ["Left"] = "Left", ["Right"] = "Right", ["Up"] = "Up", ["Down"] = "Down",
         ["Copy"] = "ctrl+c", ["Paste"] = "ctrl+v", ["SelectAll"] = "ctrl+a", ["Undo"] = "ctrl+z",
         ["SwitchApp"] = "alt+Tab", ["Super"] = "Super_L",
+        ["MoveRight"] = "super+shift+Right", ["MoveLeft"] = "super+shift+Left",
     };
 
     internal static bool Allowed(AgentConfig cfg, string page, string widget, bool control = false)
@@ -41,7 +42,7 @@ public sealed class RemoteDesktop(ConfigStore config)
         "scroll" => value.Delta is >= -5 and <= 5 && value.Delta != 0,
         "key" => value.Key is not null && Keys.ContainsKey(value.Key),
         "text" => value.Text is { Length: > 0 and <= 500 } text && !text.Any(c => char.IsControl(c) && c != '\n' && c != '\t'),
-        "display-settings" => true,
+        "display-settings" or "extend" or "stop-extension" => true,
         _ => false,
     };
     private static bool Point(double? x, double? y) => x is { } xx && double.IsFinite(xx) && xx is >= 0 and <= 1
@@ -72,6 +73,7 @@ public sealed class RemoteDesktop(ConfigStore config)
             var state = await Helper(new { action = "status" }, ct);
             return Results.Json(new { supported = true, screens = state.GetProperty("screens"),
                 extensionAvailable = state.GetProperty("extensionAvailable").GetBoolean(),
+                virtualAvailable = state.GetProperty("virtualAvailable").GetBoolean(), virtualActive = state.GetProperty("virtualActive").GetBoolean(),
                 canControl = Xdo is not null && Allowed(config.Get(), page, widget, control: true) });
         }
         catch (Exception ex) when (ex is IOException or TimeoutException or JsonException)
@@ -110,6 +112,12 @@ public sealed class RemoteDesktop(ConfigStore config)
         try
         {
             var args = new List<string>();
+            if (value.Action is "extend" or "stop-extension")
+            {
+                if (!Allowed(config.Get(), page, widget, control: true)) return Denied();
+                await Helper(new { action = value.Action }, ct);
+                return Results.Ok(new { ok = true });
+            }
             if (value.Action == "display-settings")
             {
                 var settings = ToolProcess.Find("cinnamon-settings");
@@ -145,13 +153,13 @@ public sealed class RemoteDesktop(ConfigStore config)
                     args.AddRange(["click", "--repeat", Math.Abs(value.Delta!.Value).ToString(CultureInfo.InvariantCulture), value.Delta > 0 ? "5" : "4"]);
                     break;
                 case "key": args.AddRange(["key", "--clearmodifiers", Keys[value.Key!]]); break;
-                case "text": args.AddRange(["type", "--clearmodifiers", "--delay", "1", "--", value.Text!]); break;
+                case "text": args.AddRange(["type", "--clearmodifiers", "--delay", "1", "--file", "-"]); break;
             }
             if (!Allowed(config.Get(), page, widget, control: true)) return Denied();
             var command = new ProcessStartInfo(tool);
             foreach (var arg in args) command.ArgumentList.Add(arg);
             ToolProcess.Result result;
-            try { result = await ToolProcess.RunAsync(command, TimeSpan.FromSeconds(5), ct); }
+            try { result = await ToolProcess.RunAsync(command, TimeSpan.FromSeconds(5), ct, value.Action == "text" ? value.Text : null); }
             finally
             {
                 if (value.Action == "drag")

@@ -14723,6 +14723,11 @@
       'Ask before starting (tap a game twice)': 'Demander avant de lancer (toucher un jeu deux fois)',
     },
     es: {
+      "Extend desktop": "Extender escritorio",
+      "Stop second screen": "Apagar segunda pantalla",
+      "Move window right": "Mover ventana a la derecha",
+      "Move window left": "Mover ventana a la izquierda",
+      "Enable control and tap Extend desktop to create the second screen.": "Activa el control y pulsa Extender escritorio para crear la segunda pantalla.",
       "Remote desktop": "Escritorio remoto",
       "View paused": "Vista en pausa",
       "Start the view to share the laptop screen.": "Inicia la vista para compartir la pantalla de la laptop.",

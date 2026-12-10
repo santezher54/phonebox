@@ -15,6 +15,8 @@ def screens(text):
         match = re.match(pattern, line)
         if not match:
             continue
+        if not line[match.end():].strip():
+            continue  # A logical monitor with no output is not an extended display on Cinnamon.
         name, width, height, x, y = match.groups()
         width, height, x, y = map(int, (width, height, x, y))
         if 0 < width <= 8192 and 0 < height <= 8192 and width * height <= 40000000:
@@ -28,16 +30,34 @@ def main(request):
     output = subprocess.run(["/usr/bin/xrandr", "--listmonitors"], check=True,
                             capture_output=True, text=True, timeout=3).stdout
     monitors = screens(output)
+    query = subprocess.run(["/usr/bin/xrandr", "--query"], check=True, capture_output=True, text=True, timeout=3).stdout
+    virtual = re.search(r"^(Virtual-[0-9]+(?:-[0-9]+)?) connected(?: primary)?(?: (\d+)x(\d+)[+-]\d+[+-]\d+)?", query, re.M)
     if not monitors:
         raise ValueError("No active display")
     if request.get("action") == "status":
-        return dict(screens=monitors, extensionAvailable=len(monitors) > 1)
+        return dict(screens=monitors, extensionAvailable=len(monitors) > 1, virtualAvailable=virtual is not None,
+                    virtualActive=virtual is not None and virtual.group(2) is not None)
+    if request.get("action") in ("extend", "stop-extension"):
+        if virtual is None:
+            raise ValueError("Virtual display driver is not enabled")
+        if request["action"] == "stop-extension":
+            args = ["--output", virtual.group(1), "--off"]
+        else:
+            primary = re.search(r"^([A-Za-z0-9_.-]+) connected primary \d+x\d+[+-]\d+[+-]\d+", query, re.M)
+            if primary is None or primary.group(1) == virtual.group(1):
+                raise ValueError("No physical primary display")
+            args = ["--output", virtual.group(1), "--mode", "1280x720", "--right-of", primary.group(1)]
+        subprocess.run(["/usr/bin/xrandr", *args], check=True, capture_output=True, timeout=4)
+        return dict(ok=True)
     if request.get("action") != "frame":
         raise ValueError("Unknown action")
     monitor = next((m for m in monitors if m["id"] == request.get("screen")), None)
     if monitor is None:
         raise ValueError("Unknown display")
     from PIL import ImageGrab
+    dimensions = re.search(r"current (\d+) x (\d+)", query)
+    if dimensions is None or int(dimensions.group(1)) * int(dimensions.group(2)) > 40000000:
+        raise ValueError("Desktop is too large")
     image = ImageGrab.grab(xdisplay=os.environ.get("DISPLAY"))
     x, y = monitor["x"], monitor["y"]
     if x < 0 or y < 0 or x + monitor["width"] > image.width or y + monitor["height"] > image.height:

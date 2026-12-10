@@ -2,6 +2,8 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 path = Path(__file__).resolve().parent.parent / 'agent/PhoneBox.Agent/Unix/DesktopBridge.py'
 spec = importlib.util.spec_from_file_location('desktop_bridge', path)
@@ -19,6 +21,19 @@ class ScreensTests(unittest.TestCase):
     def test_malformed_or_excessive_displays_are_not_captured(self):
         self.assertEqual(bridge.screens(' 0: bad 0/0x1080/200+0+0\n 1: giant 99999/1x99999/1+0+0'), [])
         self.assertEqual(bridge.screens('not a monitor'), [])
+        self.assertEqual(bridge.screens(' 0: fake 820/170x720/150+1920+0 '), [])
+
+    def test_extension_uses_only_discovered_outputs_and_fixed_geometry(self):
+        monitor = ' 0: +*eDP-1 1920/344x1080/194+0+0 eDP-1'
+        query = 'Screen 0: current 1920 x 1080\neDP-1 connected primary 1920x1080+0+0\nVirtual-2-1 connected (normal)\n'
+        with patch.object(bridge.subprocess, 'run', side_effect=[SimpleNamespace(stdout=monitor), SimpleNamespace(stdout=query), SimpleNamespace(stdout='')]) as run:
+            self.assertEqual(bridge.main({'action': 'extend', 'screen': 'anything;exec'}), {'ok': True})
+            self.assertEqual(run.call_args_list[-1].args[0], ['/usr/bin/xrandr', '--output', 'Virtual-2-1', '--mode', '1280x720', '--right-of', 'eDP-1'])
+
+    def test_extension_without_a_real_virtual_output_is_refused(self):
+        monitor = ' 0: +*eDP-1 1920/344x1080/194+0+0 eDP-1'
+        with patch.object(bridge.subprocess, 'run', side_effect=[SimpleNamespace(stdout=monitor), SimpleNamespace(stdout='eDP-1 connected primary 1920x1080+0+0')]):
+            with self.assertRaises(ValueError): bridge.main({'action': 'extend'})
 
 
 if __name__ == '__main__':

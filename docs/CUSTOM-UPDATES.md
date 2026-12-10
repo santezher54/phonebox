@@ -10,8 +10,9 @@
 
 The **PhoneBox Custom update** workflow builds the release APK, runs Android lint
 and unit tests, verifies its package, version and permanent signing certificate,
-then publishes `PhoneBox-<version>.apk` and `SHA256SUMS-<version>.txt` as the latest
-GitHub release. The phone's existing updater understands those asset names.
+tests the desktop helper and pairing/desktop permissions, and publishes the matching
+Linux agent. The latest GitHub release contains `PhoneBox-<version>.apk`,
+`PhoneBoxAgent-<version>-linux-x64.zip` and `SHA256SUMS-<version>.txt`. The phone's existing updater understands those asset names.
 It will not overwrite an existing release. The previous release's version code
 and certificate are checked before publication.
 
@@ -69,3 +70,4 @@ After updating the desktop agent, close any old QR dialog, refresh settings and
 generate a new QR. Old QR codes point at the upstream page and expire anyway.
 The **PhoneBox Custom Linux agent** workflow tests pairing and produces the
 desktop binary when the agent needs to be updated independently of the APK.
+For desktop viewing and extension prerequisites, see [REMOTE-DESKTOP.md](REMOTE-DESKTOP.md).

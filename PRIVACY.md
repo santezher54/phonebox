@@ -8,6 +8,15 @@ Last updated: 2026-11-26 (PhoneBox 0.9.30).
 
 ## What stays on your devices
 
+- **Remote desktop (Linux X11)**: disabled until a Remote desktop widget explicitly allows screen sharing.
+  Pressing Start requests JPEG snapshots of the selected display over the existing paired, certificate-pinned
+  USB/Wi-Fi connection. Capture stops when the view is stopped, hidden or backgrounded. The latest frame is held
+  in agent memory; frames are not written to disk or sent to any third party. A separate control opt-in
+  permits bounded mouse gestures, keyboard keys and text entered by the user. Text is sent as an encrypted request
+  body, never in a URL, and is not logged or saved by PhoneBox. Disabling the page, removing the widget or revoking
+  its permissions blocks subsequent requests. Display extension controls change only the detected virtual output;
+  the virtual kernel driver must first be enabled locally with administrator authorization.
+
 - **Settings and layouts**: `config.json` in `%APPDATA%\PhoneBox` (Windows), `~/.config/PhoneBox` (Linux) or
   `~/Library/Application Support/PhoneBox` (macOS), plus `data.json` (pushed values and notifications) next to it.
   On macOS and Linux these files are readable only by your user (0600). The local settings API gives the keys and tokens

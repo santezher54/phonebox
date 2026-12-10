@@ -79,3 +79,36 @@ for (const viewport of [{ width: 820, height: 360 }, { width: 390, height: 844 }
     expect(screen.y + screen.height).toBeLessThanOrEqual(bounds.y + bounds.height);
   });
 }
+
+test('extension chooses the virtual display and returns to view-only after changing outputs', async ({ page }) => {
+  const box = await setup(page);
+  await expect(box.locator('.rd-display option')).toHaveCount(1);
+  await page.evaluate(() => {
+    const previous = window.fetch;
+    let active = false;
+    window.fetch = async (url, init) => {
+      if (String(url).includes('/desktop/status')) return new Response(JSON.stringify({ supported: true, canControl: true,
+        virtualAvailable: true, virtualActive: active, extensionAvailable: active,
+        screens: [{ id: 'Laptop', width: 1920, height: 1080 }, ...(active ? [{ id: 'Virtual-2-1', width: 1280, height: 720 }] : [])] }), { headers: { 'Content-Type': 'application/json' } });
+      if (String(url).includes('/desktop/input')) {
+        const action = JSON.parse(init.body).action;
+        if (action === 'extend') active = true;
+        if (action === 'stop-extension') active = false;
+        return new Response('{}');
+      }
+      return previous(url, init);
+    };
+  });
+  await box.getByRole('button', { name: 'Refresh displays', exact: true }).click();
+  await expect(box.locator('.rd-display option')).toHaveText(['Laptop · 1920 × 1080']);
+  await box.getByRole('button', { name: 'Start desktop view', exact: true }).click();
+  await expect(box.getByRole('button', { name: 'Extend desktop', exact: true })).toBeDisabled();
+  await box.getByRole('button', { name: 'View only', exact: true }).click();
+  await box.getByRole('button', { name: 'Extend desktop', exact: true }).click();
+  await expect(box.locator('.rd-display')).toHaveValue('Virtual-2-1');
+  await expect(box.getByRole('button', { name: 'View only', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await box.getByRole('button', { name: 'View only', exact: true }).click();
+  await box.getByRole('button', { name: 'Stop second screen', exact: true }).click();
+  await expect(box.locator('.rd-display')).toHaveValue('Laptop');
+  await expect(box.getByRole('button', { name: 'View only', exact: true })).toHaveAttribute('aria-pressed', 'false');
+});

@@ -18,7 +18,7 @@ W['remote-desktop'] = {
     const placeholder = h('div', 'rd-placeholder', tp('Your laptop screen will appear here'));
     stage.append(image, placeholder);
     const toolbar = h('div', 'rd-toolbar');
-    let running = false, control = false, canControl = false, alive = true, timer = 0, controller = null;
+    let running = false, control = false, canControl = false, virtualAvailable = false, virtualActive = false, alive = true, timer = 0, controller = null;
     let currentUrl = '', epoch = 0, inflight = false, startPoint = null, mode = 'click';
     const visible = () => alive && box.isConnected && !document.hidden && pages[curPage] === page
       && !document.body.classList.contains('night') && !box.closest('.stack-item:not(.active)');
@@ -56,6 +56,8 @@ W['remote-desktop'] = {
       live.classList.toggle('on', running && visible());
       stage.classList.toggle('controlling', control && running);
       for (const item of toolbar.querySelectorAll('button, input')) item.disabled = !running || !control || !canControl;
+      if (extendButton) extendButton.disabled = !running || !control || !canControl || !virtualAvailable;
+      if (stopExtensionButton) stopExtensionButton.disabled = !running || !control || !canControl || !virtualActive;
     };
     const command = async value => {
       if (!running || !control || !canControl || !visible()) return false;
@@ -82,13 +84,14 @@ W['remote-desktop'] = {
         }
         if ([...display.options].some(item => item.value === old)) display.value = old;
         canControl = !!result.canControl;
+        virtualAvailable = !!result.virtualAvailable; virtualActive = !!result.virtualActive;
         if (!result.supported) say(tp('Desktop sharing needs Linux X11, Python Pillow and permission in the widget settings.'));
-        else say(result.extensionAvailable ? '' : tp('To extend the desktop, connect a virtual display or display adapter first.'));
+        else say(result.extensionAvailable ? '' : tp(virtualAvailable ? 'Enable control and tap Extend desktop to create the second screen.' : 'To extend the desktop, connect a virtual display or display adapter first.'));
         paint();
       } catch (_) { say(tp('Enable desktop sharing in this widget on the laptop, then refresh.')); }
     };
     button('Refresh displays', load, top);
-    display.addEventListener('change', () => { epoch++; if (controller) controller.abort(); clearImage(); });
+    display.addEventListener('change', () => { epoch++; control = false; if (controller) controller.abort(); clearImage(); paint(); });
     async function poll() {
       clearTimeout(timer); timer = 0;
       if (!running || !visible() || inflight) return;
@@ -151,6 +154,21 @@ W['remote-desktop'] = {
       button(label, () => command({ action: 'key', key }));
     }
     button('Display settings', () => command({ action: 'display-settings' }));
+    const extendButton = button('Extend desktop', async () => {
+      if (await command({ action: 'extend' })) {
+        epoch++; control = false; if (controller) controller.abort(); clearImage(); await load();
+        const virtual = [...display.options].find(option => /^Virtual-/.test(option.value));
+        if (virtual) display.value = virtual.value;
+        paint();
+      }
+    });
+    const stopExtensionButton = button('Stop second screen', async () => {
+      if (await command({ action: 'stop-extension' })) {
+        epoch++; control = false; if (controller) controller.abort(); clearImage(); await load(); paint();
+      }
+    });
+    button('Move window right', () => command({ action: 'key', key: 'MoveRight' }));
+    button('Move window left', () => command({ action: 'key', key: 'MoveLeft' }));
     const text = h('input', 'rd-text'); text.type = 'text'; text.maxLength = 500;
     text.placeholder = tp('Text to send'); text.setAttribute('aria-label', tp('Text to send'));
     text.autocomplete = 'off'; text.spellcheck = false; toolbar.append(text);
