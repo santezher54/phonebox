@@ -9,6 +9,8 @@ plugins {
 fun signingValue(name: String): String? =
     (project.findProperty(name) as String?) ?: System.getenv(name)
 
+val customRelease = providers.gradleProperty("phoneboxCustom").orNull == "true"
+
 android {
     namespace = "net.oxog.phonebox.deskpanel"
     compileSdk = 35
@@ -21,6 +23,12 @@ android {
         versionName = "0.11.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appLabel"] = "PhoneBox"
+        if (customRelease) {
+            applicationId = "net.oxog.phonebox.deskpanel.custom"
+            versionName = providers.gradleProperty("phoneboxVersion").get()
+            versionCode = providers.gradleProperty("phoneboxVersionCode").get().toInt()
+            manifestPlaceholders["appLabel"] = "PhoneBox Custom"
+        }
     }
 
     signingConfigs {
@@ -38,11 +46,13 @@ android {
     buildTypes {
         debug {
             // Personal builds coexist with the upstream app and its signing key.
-            applicationIdSuffix = ".custom"
+            if (!customRelease) applicationIdSuffix = ".custom"
             manifestPlaceholders["appLabel"] = "PhoneBox Custom"
         }
         release {
             isMinifyEnabled = false
+            if (customRelease && signingConfigs.findByName("release") == null)
+                error("Custom releases require the permanent signing key; debug signing is not allowed")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
