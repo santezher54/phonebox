@@ -76,10 +76,10 @@ Debug APKs are named **PhoneBox Custom** and use the application ID
 `net.oxog.phonebox.deskpanel.custom`. They can be installed alongside the upstream
 app. Pair the custom app over Wi-Fi using the desktop agent's QR code; the
 upstream agent's USB installer still targets the official package. Release builds
-keep the upstream application ID and require a compatible signing key to update
-an existing installation. GitHub's debug signing key is temporary, so preserve
-the installed app until a stable private signing setup is prepared for future
-custom APK updates.
+keep the upstream application ID unless the custom release option is passed.
+The signed custom release workflow uses the permanent key and the same custom
+package. See [CUSTOM-UPDATES.md](CUSTOM-UPDATES.md) for publication, signing backup
+and the one-time migration from the experimental debug APK.
 
 Validation: source consistency checks and 41 browser tests passed, including
 landscape/portrait fit, track switching, seeking, play/pause, artwork fit and
