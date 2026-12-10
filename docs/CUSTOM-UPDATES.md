@@ -71,3 +71,14 @@ generate a new QR. Old QR codes point at the upstream page and expire anyway.
 The **PhoneBox Custom Linux agent** workflow tests pairing and produces the
 desktop binary when the agent needs to be updated independently of the APK.
 For desktop viewing and extension prerequisites, see [REMOTE-DESKTOP.md](REMOTE-DESKTOP.md).
+
+## Update from a QR code
+
+The permanent QR in `tools/pages/update-qr.png` opens
+`https://santezher54.github.io/phonebox/update/`. It carries no pairing code,
+does not expire, and never launches the already installed app. The page queries
+the latest public GitHub release and offers its versioned Custom APK directly.
+Android still asks the user to open the download and confirm the update.
+The pairing QR page offers the same download option before its pairing controls.
+An API failure leaves a link to the latest release page for manual download.
+No new phone APK or desktop agent is required for this web page change.

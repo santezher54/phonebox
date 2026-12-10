@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="es">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<title>Pair PhoneBox Custom</title>
+<title>PhoneBox Custom · Actualizar y vincular</title>
 <link rel="icon" href="../favicon.ico">
 <style>
 :root { --bg: #07090d; --panel: #10141b; --line: #232a35; --text: #eef2f6; --muted: #8a94a3; --accent: #2dd4bf; --warn: #f59e0b; color-scheme: dark; }
@@ -27,7 +27,16 @@ code { font-size: 13px; }
 </head>
 <body>
 <div class="wrap">
-  <header><img src="../favicon.ico" alt=""><h1>Pair PhoneBox Custom</h1></header>
+  <header><img src="../favicon.ico" alt=""><h1>PhoneBox Custom</h1></header>
+
+  <div class="card" id="update">
+    <h2>Instalar o actualizar PhoneBox Custom</h2>
+    <p class="muted" id="releaseStatus" role="status">Buscando la última versión publicada…</p>
+    <a class="btn primary" id="download" href="https://github.com/santezher54/phonebox/releases/latest" rel="noreferrer">Ver versiones en GitHub</a>
+    <p class="muted" style="margin-top:12px">Abre el APK descargado y pulsa <b>Actualizar</b> en Android. Si te pide permiso, permite instalar desde el navegador que usaste. La instalación requiere tu confirmación.</p>
+    <p class="muted" style="margin-top:10px">Este QR no abre la app antigua. Si ya tienes PhoneBox Custom, actualízala sin desinstalarla; la vinculación se conserva.</p>
+    <details style="margin-top:12px"><summary>Mostrar QR para próximas actualizaciones</summary><img src="../update-qr.png" alt="QR para abrir la página de actualización de PhoneBox Custom" width="240" height="240" style="display:block;max-width:100%;height:auto;margin:12px auto"></details>
+  </div>
 
   <div class="card" id="ok" hidden>
     <h2>Pair this phone with a computer?</h2>
@@ -59,15 +68,9 @@ code { font-size: 13px; }
       expired.</p>
   </div>
 
-  <div class="card">
-    <h2>No PhoneBox Custom app yet?</h2>
-    <p class="muted">Install it first (Android 5.0 or later), then scan the QR code again.</p>
-    <a class="btn secondary" href="https://github.com/santezher54/phonebox/releases/latest">Download the app</a>
-  </div>
-
   <p class="muted">This page runs only in your browser. The pairing details are in the part of the link after <code>#</code>,
     which browsers never send to a server, and the page removes them from your history.
-    <a href="https://github.com/ersinkoc/phonebox/blob/main/PRIVACY.md" style="color:var(--accent)">Privacy policy</a></p>
+    <a href="https://github.com/santezher54/phonebox/blob/main/PRIVACY.md" style="color:var(--accent)">Privacy policy</a></p>
 </div>
 <script>
 (() => {
@@ -75,6 +78,30 @@ code { font-size: 13px; }
   const cannotOpen = new URLSearchParams(location.search).get('cannot-open') === '1';
   // Keep the one-time code and fallback flag out of the address bar and browser history.
   history.replaceState(null, '', location.pathname);
+  // Release discovery receives no pairing data: the fragment has already been removed,
+  // no referrer is sent, and only this fixed public repository is queried.
+  const releaseController = new AbortController();
+  const releaseTimeout = setTimeout(() => releaseController.abort(), 8000);
+  fetch('https://api.github.com/repos/santezher54/phonebox/releases/latest', {
+    referrerPolicy: 'no-referrer', signal: releaseController.signal,
+    headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store',
+  }).then(async response => {
+    if (!response.ok) throw new Error('release unavailable');
+    const release = await response.json();
+    if (release.draft || release.prerelease || !/^v\d+\.\d+\.\d+$/.test(release.tag_name || '')) throw new Error('invalid release');
+    const version = release.tag_name.slice(1);
+    const filename = `PhoneBox-${version}.apk`;
+    const expected = `https://github.com/santezher54/phonebox/releases/download/${release.tag_name}/${filename}`;
+    const asset = (release.assets || []).find(item => item.name === filename && item.browser_download_url === expected && item.size > 0);
+    if (!asset) throw new Error('APK unavailable');
+    document.getElementById('download').href = expected;
+    document.getElementById('download').textContent = `Descargar APK ${version}`;
+    document.getElementById('releaseStatus').textContent = `Última versión publicada: ${version}. Para Android 5.0 o posterior.`;
+  }).catch(() => {
+    document.getElementById('releaseStatus').textContent = 'No se pudo consultar la versión. Abre GitHub y descarga el archivo PhoneBox de tipo APK de la última publicación.';
+  }).finally(() => clearTimeout(releaseTimeout));
+  // A permanent update QR carries no expiring code and never launches an app.
+  if (/\/update\/?$/.test(location.pathname)) return;
   if (cannotOpen) {
     document.getElementById('cannotOpen').hidden = false;
     return;
