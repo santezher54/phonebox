@@ -22,14 +22,19 @@ export async function streamDesktopVideo(video, url, headers, signal, codec = 'v
     if (!response.ok || !response.body?.getReader) throw new Error('Video stream unavailable');
     reader = response.body.getReader(); buffer = media.addSourceBuffer(type);
     while (!signal.aborted) {
-      const { value, done } = await reader.read();
+      let deadline;
+      let packet;
+      try {
+        packet = await Promise.race([reader.read(), new Promise((_, reject) => { deadline = setTimeout(() => reject(new Error('Video stream stalled')), 5000); })]);
+      } finally { clearTimeout(deadline); }
+      const { value, done } = packet;
       if (done) throw new Error('Video stream ended');
       if (!value?.byteLength) continue;
       if (buffer.updating) await once(buffer, 'updateend', signal);
       buffer.appendBuffer(value); await once(buffer, 'updateend', signal);
       if (buffer.buffered.length) {
         const end = buffer.buffered.end(buffer.buffered.length - 1);
-        if (end - video.currentTime > .7) video.currentTime = Math.max(buffer.buffered.start(0), end - .2);
+        if (end - video.currentTime > .45) video.currentTime = Math.max(buffer.buffered.start(0), end - .15);
         if (video.paused && !signal.aborted) video.play().catch(() => {});
         // Keep only a short history; do not accumulate a recording in memory.
         if (video.currentTime > 3 && buffer.buffered.start(0) < video.currentTime - 2) {

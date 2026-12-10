@@ -302,3 +302,75 @@ test('leaving the viewer closes the monitor lease',async ({page})=>{
   await expect.poll(()=>page.evaluate(()=>window.desktopRequests.some(r=>r.url.includes('/session')&&JSON.parse(r.init.body).operation==='close'))).toBe(true);
   await expect(box).not.toHaveClass(/rd-connected/);
 });
+
+test('direct touch shows a local pointer and labels the active snapshot transport',async({page})=>{
+  const box=await start(page);await selectInput(box,'touch');
+  await expect(box.locator('.rd-cursor')).toBeVisible();
+  await box.getByRole('button',{name:'Viewer settings',exact:true}).click();
+  await expect(box.locator('.rd-stream-status')).toContainText('Snapshots');
+  await expect(box.getByRole('combobox',{name:'Display transmission'})).toBeVisible();
+  await expect(box.getByRole('combobox',{name:'Image quality'})).toHaveValue('balanced');
+});
+
+test('a transient video failure retries without reconnecting the desktop session',async({page})=>{
+  const fs=require('fs'),path=require('path');
+  const base64=fs.readFileSync(path.join(__dirname,'fixtures/desktop-vp8.webm')).toString('base64');
+  const box=await setup(page);
+  await page.evaluate(({base64})=>{
+    const previous=window.fetch;window.videoAttempts=0;
+    const bytes=Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
+    window.fetch=async(url,init)=>{
+      if(String(url).includes('/desktop/status'))return new Response(JSON.stringify({supported:true,canControl:true,videoAvailable:true,screens:[{id:'Demo display',width:1920,height:1080,x:0,y:0}]}),{headers:{'Content-Type':'application/json'}});
+      if(String(url).includes('/desktop/stream')){
+        if(++window.videoAttempts===1)return new Response('',{status:503});
+        return new Response(new ReadableStream({start(controller){controller.enqueue(bytes);init.signal.addEventListener('abort',()=>{try{controller.close();}catch(_){}});}}),{headers:{'Content-Type':'video/webm'}});
+      }
+      return previous(url,init);
+    };
+  },{base64});
+  await box.getByRole('button',{name:'Start desktop view',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>window.videoAttempts)).toBe(1);
+  await expect(box.locator('.rd-stream-status')).toContainText('fallback');
+  await expect.poll(()=>box.locator('video').evaluate(v=>v.videoWidth),{timeout:10000}).toBe(640);
+  expect(await page.evaluate(()=>window.videoAttempts)).toBe(2);
+  await expect(box).toHaveClass(/rd-connected/);
+  await box.getByRole('button',{name:'Stop desktop view',exact:true}).click();
+});
+
+test('automatic video selects H264 NVENC when the host has verified the encoder',async({page})=>{
+  const box=await setup(page);
+  await page.evaluate(()=>{
+    const previous=window.fetch;
+    window.fetch=async(url,init)=>{
+      if(String(url).includes('/desktop/status'))return new Response(JSON.stringify({supported:true,canControl:true,h264Available:true,nvencAvailable:true,videoAvailable:true,screens:[{id:'Demo display',width:1920,height:1080,x:0,y:0}]}),{headers:{'Content-Type':'application/json'}});
+      if(String(url).includes('/desktop/stream')){window.firstAutomaticStream ||= String(url);return new Response('',{status:503});}
+      return previous(url,init);
+    };
+  });
+  await box.getByRole('button',{name:'Start desktop view',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>window.firstAutomaticStream?.includes('codec=h264')&&window.firstAutomaticStream?.includes('encoder=nvenc'))).toBe(true);
+  await box.getByRole('button',{name:'Stop desktop view',exact:true}).click();
+});
+
+test('a silent video connection times out and recovers instead of freezing forever',async({page})=>{
+  const fs=require('fs'),path=require('path');
+  const base64=fs.readFileSync(path.join(__dirname,'fixtures/desktop-vp8.webm')).toString('base64');
+  const box=await setup(page);
+  await page.evaluate(({base64})=>{
+    const previous=window.fetch;window.stalledAttempts=0;window.stalledCancelled=false;
+    const data=Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
+    window.fetch=async(url,init)=>{
+      if(String(url).includes('/desktop/status'))return new Response(JSON.stringify({supported:true,canControl:true,videoAvailable:true,screens:[{id:'Demo display',width:1920,height:1080,x:0,y:0}]}),{headers:{'Content-Type':'application/json'}});
+      if(String(url).includes('/desktop/stream')){
+        const attempt=++window.stalledAttempts;
+        return new Response(new ReadableStream({start(controller){if(attempt>1)controller.enqueue(data);init.signal.addEventListener('abort',()=>{try{controller.close();}catch(_){}});},cancel(){if(attempt===1)window.stalledCancelled=true;}}),{headers:{'Content-Type':'video/webm'}});
+      }
+      return previous(url,init);
+    };
+  },{base64});
+  await box.getByRole('button',{name:'Start desktop view',exact:true}).click();
+  await expect.poll(()=>box.locator('video').evaluate(v=>v.videoWidth),{timeout:15000}).toBe(640);
+  expect(await page.evaluate(()=>window.stalledCancelled)).toBe(true);
+  await expect(box).toHaveClass(/rd-connected/);
+  await box.getByRole('button',{name:'Stop desktop view',exact:true}).click();
+});

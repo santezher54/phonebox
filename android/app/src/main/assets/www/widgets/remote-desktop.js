@@ -22,15 +22,27 @@ W['remote-desktop'] = {
     const dock = h('div', 'rd-dock');
     const settings = h('section', 'rd-settings'); settings.hidden = true;
     settings.setAttribute('aria-label', tp('Viewer settings'));
+    const streamStatus = h('output', 'rd-stream-status');
+    let shownFrames = 0, sampledFrames = 0, sampleAt = performance.now(), sampledMode = '', actualFps = 0;
+    const updateStats = () => {
+      const now = performance.now(), active = videoActive ? 'video' : 'snapshots';
+      const q = videoActive ? video.getVideoPlaybackQuality?.() : null;
+      const count = videoActive ? (q ? q.totalVideoFrames - q.droppedVideoFrames : 0) : shownFrames;
+      if (active !== sampledMode || count < sampledFrames) { sampledMode = active; sampledFrames = count; sampleAt = now; actualFps = 0; }
+      if (now - sampleAt >= 1000) { actualFps = Math.max(0, Math.round((count - sampledFrames) * 1000 / (now - sampleAt))); sampledFrames = count; sampleAt = now; }
+      const label = videoActive ? tp('Continuous video') : tp(videoFailed ? 'Snapshots (fallback)' : 'Snapshots');
+      streamStatus.textContent = running ? `${label} · ${actualFps} fps` : tp('View paused');
+    };
     const settingsHead = h('div', 'rd-settings-head'); settingsHead.append(h('strong', '', tp('Viewer settings')));
     const keyboard = h('section', 'rd-keyboard'); keyboard.hidden = true;
     keyboard.setAttribute('aria-label', tp('Remote keyboard'));
     const toolbar = h('div', 'rd-toolbar');
     const cursor = h('div', 'rd-cursor'); cursor.hidden = true; stage.append(cursor);
     let inputMode = 'view', pointer = { x: .5, y: .5 }, pendingMove = null, moveBusy = false, moveTimer = 0;
+    let preferredCodec = 'vp8';
     let sessionCapable = false, connecting = false, connectionAttempt = 0, closing = Promise.resolve();
-    let videoCapable = false, videoBusy = false, videoActive = false, videoFailed = false;
-    let refreshMs = 160, lastTap = 0, inputEpoch = 0, inputChain = Promise.resolve();
+    let videoCapable = false, videoBusy = false, videoActive = false, videoFailed = false, videoRetryAt = 0, videoFailures = 0;
+    let refreshMs = 40, lastTap = 0, inputEpoch = 0, inputChain = Promise.resolve();
     const inputSelect = h('select', 'rd-input-mode'); inputSelect.setAttribute('aria-label', tp('Input mode'));
     for (const [value, label] of [['view', 'View only'], ['touch', 'Direct touch'], ['trackpad', 'Touchpad']]) {
       const option = h('option', '', tp(label)); option.value = value; inputSelect.append(option);
@@ -97,10 +109,11 @@ W['remote-desktop'] = {
       h('p', '', tp('Connect to view your laptop. Choose Touchpad for precise control.')));
     const paint = () => {
       box.classList.toggle('rd-connected', running);
+      updateStats();
       inputSelect.value = control ? inputMode : 'view';
       for (const option of inputSelect.options) option.disabled = option.value !== 'view' && !canControl;
       inputSelect.disabled = !running;
-      cursor.hidden = !(running && control && inputMode === 'trackpad');
+      cursor.hidden = !(running && control);
       monitorPanel.hidden = !session.state?.owned;
       monitorMode.disabled = connecting;
       applyMonitor.disabled = !session.state?.owned || !canControl;
@@ -146,8 +159,9 @@ W['remote-desktop'] = {
         if ([...display.options].some(item => item.value === old)) display.value = old;
         sessionCapable = result.sessions?.version === 1;
         monitorMode.querySelector('option[value="extend"]').disabled = !result.sessions?.extendEnabled;
+        preferredCodec = result.h264Available && desktopVideoSupported('h264') ? result.nvencAvailable ? 'h264-nvenc' : 'h264' : 'vp8';
         videoCapable = !!result.videoAvailable && desktopVideoSupported() || !!result.h264Available && desktopVideoSupported('h264');
-        for (const option of codecSelect.options) option.disabled = option.value !== 'vp8' && (!result.h264Available || !desktopVideoSupported('h264'));
+        for (const option of codecSelect.options) option.disabled = !['auto', 'vp8'].includes(option.value) && (!result.h264Available || !desktopVideoSupported('h264'));
         canControl = !!result.canControl;
         if (!canControl) control = false;
         if (old && old !== display.value) { inputEpoch++; pendingMove = null; pointer = { x: .5, y: .5 };
@@ -165,7 +179,7 @@ W['remote-desktop'] = {
     async function poll() {
       clearTimeout(timer); timer = 0;
       if (!running || !visible() || inflight) return;
-      if (transport.value === 'video' && videoCapable && !videoFailed) { if (!videoBusy) playVideo(); return; }
+      if (transport.value === 'video' && videoCapable && (!videoFailed || performance.now() >= videoRetryAt)) { if (!videoBusy) playVideo(); return; }
       inflight = true; const stamp = epoch;
       const request = new AbortController(); controller = request;
       const timeout = setTimeout(() => request.abort(), 10000);
@@ -278,10 +292,10 @@ W['remote-desktop'] = {
     keyboardButton.textContent = '⌨'; keyboardButton.setAttribute('aria-label', tp('Remote keyboard'));
     const closeSettings = button('Close settings', () => { settings.hidden = true; }, settingsHead);
     closeSettings.textContent = '×'; closeSettings.setAttribute('aria-label', tp('Close settings'));
-    settings.prepend(settingsHead); settings.append(viewbar);
+    settings.prepend(settingsHead, streamStatus); settings.append(viewbar);
     dock.append(toggle);
     const speed = h('select', 'rd-speed'); speed.setAttribute('aria-label', tp('Refresh mode'));
-    for (const [value, label] of [['160', 'Responsive'], ['750', 'Battery saver']]) { const option = h('option', '', tp(label)); option.value = value; speed.append(option); }
+    for (const [value, label] of [['40', 'Responsive'], ['750', 'Battery saver']]) { const option = h('option', '', tp(label)); option.value = value; speed.append(option); }
     speed.addEventListener('change', () => { refreshMs = Number(speed.value); });
     settings.append(speed, h('p', 'rd-gesture-help', tp('Touchpad: slide to move, tap to click, hold for right click. Two fingers scroll; pinch to zoom. Double tap and hold to drag.')));
     settings.append(h('p', 'rd-gesture-help', tp('Direct touch: swipe to scroll pages. Hold briefly then move to drag; hold still for right click. Two fingers move the view; pinch to zoom.')));
@@ -316,24 +330,26 @@ W['remote-desktop'] = {
     }, monitorPanel);
     const quality = h('select', 'rd-quality'); quality.setAttribute('aria-label', tp('Image quality'));
     for (const [value, label] of [['sharp', 'High quality · native detail'], ['balanced', 'Balanced quality'], ['eco', 'Lower bandwidth']]) { const option = h('option', '', tp(label)); option.value = value; quality.append(option); }
+    quality.value = 'balanced';
     const codecSelect = h('select', 'rd-codec'); codecSelect.setAttribute('aria-label', tp('Video codec'));
-    for (const [value, label] of [['vp8','VP8 · GStreamer'],['h264','H.264 · CPU'],['h264-nvenc','H.264 · NVIDIA NVENC']]) { const option = h('option', '', label); option.value = value; codecSelect.append(option); }
+    for (const [value, label] of [['auto',tp('Automatic video')],['vp8','VP8 · GStreamer'],['h264','H.264 · CPU'],['h264-nvenc','H.264 · NVIDIA NVENC']]) { const option = h('option', '', label); option.value = value; codecSelect.append(option); }
     settings.append(codecSelect);
     const transport = h('select', 'rd-transport'); transport.setAttribute('aria-label', tp('Display transmission'));
     for (const [value, label] of [['video', 'Continuous video · up to 30 fps'], ['snapshots', 'High-quality snapshots']]) { const option = h('option', '', tp(label)); option.value = value; transport.append(option); }
-    settings.append(transport, quality);
-    const restartMedia = () => { epoch++; videoFailed = false; if (controller) controller.abort(); clearTimeout(timer); timer = 0; clearImage(); if (running && !videoBusy && !inflight) poll(); };
+    for (const [text, select] of [['Display transmission', transport], ['Image quality', quality]]) { const label = h('label', 'rd-field', tp(text)); label.append(select); settings.append(label); }
+    const restartMedia = () => { epoch++; videoFailed = false; videoRetryAt = 0; videoFailures = 0; if (controller) controller.abort(); clearTimeout(timer); timer = 0; clearImage(); if (running && !videoBusy && !inflight) poll(); };
     codecSelect.addEventListener('change', restartMedia); quality.addEventListener('change', restartMedia); transport.addEventListener('change', restartMedia);
     speed.addEventListener('change', restartMedia);
     async function playVideo() {
       if (videoBusy || !running || !visible()) return;
       videoBusy = true; const stamp = epoch, request = new AbortController(); controller = request;
       videoActive = true; video.hidden = false; image.hidden = true; placeholder.hidden = true;
+      const chosenCodec = codecSelect.value === 'auto' ? preferredCodec : codecSelect.value;
       try {
-        await streamDesktopVideo(video, `${API}${path}stream?${query}&screen=${encodeURIComponent(display.value)}&quality=${quality.value}&fps=${refreshMs > 160 ? 15 : 30}&codec=${codecSelect.value === 'vp8' ? 'vp8' : 'h264'}&encoder=${codecSelect.value === 'h264-nvenc' ? 'nvenc' : 'auto'}${session.suffix()}`,
-          { ...PANEL_HEADERS, ...session.headers(), 'X-PhoneBox-Timeout': '15000' }, request.signal, codecSelect.value === 'vp8' ? 'vp8' : 'h264');
+        await streamDesktopVideo(video, `${API}${path}stream?${query}&screen=${encodeURIComponent(display.value)}&quality=${quality.value}&fps=${refreshMs > 160 ? 15 : 30}&codec=${chosenCodec === 'vp8' ? 'vp8' : 'h264'}&encoder=${chosenCodec === 'h264-nvenc' ? 'nvenc' : 'auto'}${session.suffix()}`,
+          { ...PANEL_HEADERS, ...session.headers(), 'X-PhoneBox-Timeout': '15000' }, request.signal, chosenCodec === 'vp8' ? 'vp8' : 'h264');
       } catch (_) {
-        if (running && stamp === epoch && !request.signal.aborted) { if (codecSelect.value !== 'vp8' && desktopVideoSupported()) { codecSelect.value = 'vp8'; videoFailed = false; } else videoFailed = true; say(tp('Video unavailable. Using an available fallback.')); }
+        if (running && stamp === epoch && !request.signal.aborted) { if (chosenCodec !== 'vp8' && desktopVideoSupported()) { codecSelect.value = 'vp8'; videoFailed = false; } else { videoFailed = true; videoFailures++; videoRetryAt = performance.now() + Math.min(30000, 1000 * 2 ** Math.min(videoFailures, 5)); } say(tp('Video unavailable. Using an available fallback.')); }
       } finally {
         videoBusy = false; videoActive = false; video.hidden = true; image.hidden = false;
         if (controller === request) controller = null;
@@ -346,7 +362,7 @@ W['remote-desktop'] = {
       else if (expanded) { resizeView(false); event.preventDefault(); }
     };
     document.addEventListener('phonebox:close-remote-view', closeExpanded);
-    image.addEventListener('load', () => { frameWidth = image.naturalWidth; frameHeight = image.naturalHeight; renderView(); }); video.addEventListener('loadedmetadata', renderView);
+    image.addEventListener('load', () => { frameWidth = image.naturalWidth; frameHeight = image.naturalHeight; shownFrames++; updateStats(); renderView(); }); video.addEventListener('loadedmetadata', renderView);
     const observer = new ResizeObserver(renderView); observer.observe(stage);
     stage.setAttribute('aria-label', tp('Touch canvas: pinch to zoom, two fingers to pan; enable control to click.'));
     const centre = () => {
@@ -357,6 +373,7 @@ W['remote-desktop'] = {
       if (!running || !visible() || (event.pointerType === 'mouse' && event.button !== 0)) return;
       event.preventDefault(); event.stopPropagation();
       touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (control && inputMode === 'touch') { const target = point(event); if (target) { pointer = target; renderView(); } }
       try { stage.setPointerCapture(event.pointerId); } catch (_) {}
       if (touches.size > 1) {
         multiTouch = true; startPoint = null;
@@ -395,6 +412,7 @@ W['remote-desktop'] = {
           renderView(); if (!startPoint.drag) queueMove();
         } else if (moveView || !control) { panX = startPoint.panX + dx; panY = startPoint.panY + dy; renderView(); }
         else if (inputMode === 'touch' && startPoint.touch && startPoint.moved && startPoint.remote) {
+          const target = point(event); if (target) { pointer = target; renderView(); }
           if (!startPoint.touchAction) {
             startPoint.touchAction = performance.now() - startPoint.at >= 350 ? 'drag' : 'scroll';
             // A wheel event acts under the host pointer: target the touched window before scrolling it.

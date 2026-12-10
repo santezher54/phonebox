@@ -48,7 +48,7 @@ En esta laptop, la salida DP desconectada rechazó la extensión en la prueba pr
 
 La captura selecciona exclusivamente el rectángulo X11 de la salida solicitada. El identificador, la generación y el token vinculan vídeo y entrada con esa sesión. Una reconfiguración invalida primero la generación anterior y bloquea la entrada mientras XRandR aplica el cambio. El cliente reinicia el vídeo con la geometría confirmada. Las coordenadas normalizadas se transforman incluyendo el offset del monitor; no se utiliza el origen del monitor principal para una sesión extendida.
 
-VP8/WebM por GStreamer sigue siendo la ruta predeterminada. FFmpeg es opcional: `libx264` con `ultrafast`/`zerolatency`, o `h264_nvenc` explícito con `p1`/`ull`, sin B frames, y salida fMP4 para MSE. La existencia de FFmpeg solo anuncia una posibilidad; no verifica que incluya el encoder ni que NVIDIA tenga una sesión NVENC funcional. El cliente comprueba MSE y puede volver a VP8 o imágenes si falla el vídeo.
+Desde 0.11.12, el modo automático prefiere H264 cuando FFmpeg y MSE están disponibles; elige NVENC solo después de una prueba real de codificación de un cuadro. VP8/WebM por GStreamer sigue disponible como alternativa. FFmpeg es opcional: `libx264` con `ultrafast`/`zerolatency`, o `h264_nvenc` explícito con `p1`/`ull`, sin B frames, y salida fMP4 para MSE. La existencia de FFmpeg anuncia H264; NVENC tiene además una comprobación de ejecución acotada y cacheada por proceso. La disponibilidad anunciada no valida la reproducción en un teléfono concreto. El cliente comprueba MSE y puede volver a VP8 o imágenes si falla el vídeo.
 
 El vídeo conserva el límite actual de 1080p y hasta 30 fps, aunque el escritorio virtual tenga un modo de mayor resolución. El fallback PNG puede conservar más detalle a costa de fluidez. Elegir 60 Hz en XRandR no implica transmitir 60 fps. La latencia final depende además de captura, encoder, búfer MSE, WebView y red; este prototipo no promete una cifra de latencia.
 
@@ -64,7 +64,7 @@ El worker apaga únicamente su salida y elimina sus modos temporales. Intenta re
 
 1. **Contrato y modo espejo:** sesiones privadas, generación, caducidad y pruebas con worker simulado. Implementado. Aceptación: ningún input con token, página, generación o secuencia incorrectos llega a X11.
 2. **Topología aislada:** backends existentes/XRandR/EVDI preparado y limpieza. Implementado en el prototipo y probado con XRandR simulado. Prueba física de 20 segundos completada en este equipo a 1280×720, conservando la pantalla principal. Pendiente: aceptación desde Android y otros modos; la carga del controlador sigue limitada al arranque de prueba.
-3. **Vídeo:** mantener VP8 probado y añadir planes H264 CPU/NVENC y fMP4. Implementado. Pendiente: validar FFmpeg, decodificación Android, consumo y latencia en el hardware real; FFmpeg no estaba instalado durante esta integración.
+3. **Vídeo:** mantener VP8 probado y añadir planes H264 CPU/NVENC y fMP4. Implementado. Pendiente: validar FFmpeg, decodificación Android, consumo y latencia en el hardware real; FFmpeg se preparó en la carpeta de usuario de la laptop el 10 de diciembre de 2026; el ensayo local de H264/NVENC se documenta en SCREEN-PERFORMANCE.md.
 4. **Cliente y control:** ajustes de monitor, gesto/input ligado a generación, cierre al abandonar el visor y transporte Android. Implementado y cubierto por pruebas de navegador; falta la aceptación de pantalla extendida real con un APK de producción nuevo.
 5. **Producto:** medir latencia/fps/colas, recuperación de huérfanos, eventos XRandR, arrastre continuo y adaptación de bitrate. Pendiente. Publicar una actualización firmada solo después de estas pruebas físicas.
 
@@ -76,3 +76,5 @@ Ver [protocolo y ejemplos](VIRTUAL-MONITOR-PROTOCOL.md). Las pruebas se ejecutan
 * [FFmpeg: contenedores MP4 fragmentados](https://ffmpeg.org/ffmpeg-formats.html#mov_002c-mp4_002c-ismv).
 * [NVIDIA: FFmpeg y codificación GPU](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.1/ffmpeg-with-nvidia-gpu/).
 * [EVDI: módulo y configuración](https://github.com/DisplayLink/evdi/blob/main/module/README.md).
+
+Ver [mediciones y límites de rendimiento](SCREEN-PERFORMANCE.md) para la revisión 0.11.12.

@@ -5,11 +5,12 @@ using System.Text.Json;
 namespace PhoneBox.Agent;
 
 /// <summary>On-demand desktop snapshots and bounded input through the existing paired TLS API.</summary>
-public sealed class RemoteDesktop(ConfigStore config, VirtualMonitorSessions sessions)
+public sealed class RemoteDesktop(ConfigStore config, VirtualMonitorSessions sessions) : IAsyncDisposable
 {
     public const string WidgetType = "remote-desktop";
     private readonly SemaphoreSlim capture = new(1, 1), input = new(1, 1);
     private readonly SemaphoreSlim encoders = new(2, 2);
+    private readonly DesktopSnapshotWorker snapshotWorker = new();
     private byte[]? picture;
     private string pictureMime = "image/jpeg", pictureQuality = "";
     private string? pictureScreen;
@@ -78,7 +79,7 @@ public sealed class RemoteDesktop(ConfigStore config, VirtualMonitorSessions ses
                 extensionAvailable = state.GetProperty("extensionAvailable").GetBoolean(),
                 virtualAvailable = state.GetProperty("virtualAvailable").GetBoolean(), virtualActive = state.GetProperty("virtualActive").GetBoolean(),
                 sessions = new { version = 1, maxSessions = 2, extendEnabled = config.Get().Pages.Any(p => p.Id == page && new AgentConfig { Pages = [p] }.Widgets(true).Any(w => w.Id == widget && w.Bool("allowVirtualMonitor") == true)), evdiPrepared = Directory.Exists("/sys/module/evdi") },
-                videoAvailable = ToolProcess.Find("gst-launch-1.0") is not null, h264Available = ToolProcess.Find("ffmpeg") is not null,
+                videoAvailable = ToolProcess.Find("gst-launch-1.0") is not null, h264Available = DesktopEncoding.Ffmpeg is not null, nvencAvailable = await DesktopEncoding.NvencAvailable(),
                 canControl = Xdo is not null && Allowed(config.Get(), page, widget, control: true) });
         }
         catch (Exception ex) when (ex is IOException or TimeoutException or JsonException)
@@ -98,7 +99,7 @@ public sealed class RemoteDesktop(ConfigStore config, VirtualMonitorSessions ses
             var now = Environment.TickCount64;
             if (session is null || picture is null || pictureScreen != screen || pictureQuality != quality || pictureGeneration != generation || now - pictureAt > 80)
             {
-                var frame = await Helper(new { action = "frame", screen, quality }, ctx.RequestAborted);
+                var frame = await snapshotWorker.Frame(Script.Value, new { action = "frame", screen, quality }, ctx.RequestAborted);
                 picture = Convert.FromBase64String(frame.GetProperty("jpeg").GetString()!);
                 pictureScreen = screen; pictureAt = now; pictureQuality = quality; pictureGeneration = generation;
                 pictureMime = frame.TryGetProperty("mime", out var mime) && mime.GetString() == "image/png" ? "image/png" : "image/jpeg";
@@ -200,7 +201,7 @@ public sealed class RemoteDesktop(ConfigStore config, VirtualMonitorSessions ses
         var maxWidth = quality == "eco" ? 960 : quality == "balanced" ? 1280 : 1920;
         var maxHeight = quality == "eco" ? 540 : quality == "balanced" ? 720 : 1080;
         var scale = Math.Min(1d, Math.Min((double)maxWidth / width, (double)maxHeight / height));
-        return (Math.Max(2, (int)(width * scale) / 2 * 2), Math.Max(2, (int)(height * scale) / 2 * 2), quality == "sharp" ? 12000000 : quality == "balanced" ? 6000000 : 2500000);
+        return (Math.Max(2, (int)(width * scale) / 2 * 2), Math.Max(2, (int)(height * scale) / 2 * 2), quality == "sharp" ? 6000000 : quality == "balanced" ? 3000000 : 1500000);
     }
 
     private async Task Video(string page, string widget, string screen, string? quality, int? fps, string? codec, string? encoder, string? session, long? generation, HttpContext ctx)
@@ -209,7 +210,7 @@ public sealed class RemoteDesktop(ConfigStore config, VirtualMonitorSessions ses
         if (!DesktopEncoding.Valid(codec, encoder)) { ctx.Response.StatusCode = 400; return; }
         ctx.Response.Headers.CacheControl = "no-store";
         if (!Allowed(config.Get(), page, widget) || !sessions.Authorize(session, generation, ctx.Request.Headers[VirtualMonitorSessions.Header], page, widget, screen)) { await Denied().ExecuteAsync(ctx); return; }
-        var tool = ToolProcess.Find(codec == "h264" ? "ffmpeg" : "gst-launch-1.0");
+        var tool = codec == "h264" ? DesktopEncoding.Ffmpeg : ToolProcess.Find("gst-launch-1.0");
         if (!Supported || tool is null) { ctx.Response.StatusCode = 503; return; }
         if (!ValidQuality(quality) || fps is not (15 or 30) || screen.Length > 100) { ctx.Response.StatusCode = 400; return; }
         if (!await encoders.WaitAsync(0, ctx.RequestAborted)) { ctx.Response.StatusCode = 429; return; }
@@ -227,11 +228,11 @@ public sealed class RemoteDesktop(ConfigStore config, VirtualMonitorSessions ses
             var size = VideoSize(width, height, quality);
             var start = new ProcessStartInfo(tool) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, WorkingDirectory = AppPaths.NeutralCwd };
             string N(int n) => n.ToString(CultureInfo.InvariantCulture);
-            var args = new[] { "-q", "ximagesrc", "use-damage=false", "show-pointer=false", "do-timestamp=true",
+            var args = new[] { "-q", "ximagesrc", "use-damage=false", "show-pointer=true", "do-timestamp=true",
                 "startx=" + N(x), "starty=" + N(y), "endx=" + N(x + width - 1), "endy=" + N(y + height - 1),
                 "!", "video/x-raw,framerate=" + N(fps.Value) + "/1", "!", "queue", "leaky=downstream", "max-size-buffers=2", "max-size-bytes=0", "max-size-time=0",
                 "!", "videoconvert", "!", "videoscale", "!", "video/x-raw,width=" + N(size.Width) + ",height=" + N(size.Height),
-                "!", "vp8enc", "deadline=1", "cpu-used=8", "threads=4", "target-bitrate=" + N(size.Bitrate), "keyframe-max-dist=" + N(fps.Value / 2),
+                "!", "vp8enc", "deadline=1", "cpu-used=8", "lag-in-frames=0", "end-usage=cbr", "buffer-size=500", "buffer-initial-size=100", "buffer-optimal-size=200", "threads=4", "target-bitrate=" + N(size.Bitrate), "keyframe-max-dist=" + N(fps.Value / 2),
                 "!", "webmmux", "streamable=true", "min-cluster-duration=100000000", "max-cluster-duration=200000000", "!", "fdsink", "fd=1", "sync=false" };
             if (codec == "h264") args = DesktopEncoding.H264Arguments(new(screen, width, height, x, y), size.Width, size.Height, fps.Value, size.Bitrate, encoder, Environment.GetEnvironmentVariable("DISPLAY") ?? "");
             foreach (var arg in args) start.ArgumentList.Add(arg);
@@ -278,6 +279,13 @@ public sealed class RemoteDesktop(ConfigStore config, VirtualMonitorSessions ses
             if (watch is not null) { try { await watch; } catch (OperationCanceledException) { } }
             encoders.Release();
         }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await capture.WaitAsync();
+        try { await snapshotWorker.DisposeAsync(); picture = null; }
+        finally { capture.Release(); }
     }
 
     public static void Map(WebApplication app)

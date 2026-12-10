@@ -1,8 +1,12 @@
-PhoneBox Custom 0.11.11 corrige el selector de modo de monitor bloqueado.
+PhoneBox Custom 0.11.12 aborda retraso, recuperación del vídeo y cursor invisible.
 
-- «Modo de monitor» permanece disponible mientras el visor está conectado. Solo se bloquea durante una conexión en curso.
-- Al elegir duplicar o extender, se cierra la sesión anterior y se indica pulsar Conectar para aplicar la elección.
-- La conexión espera a que termine el cierre anterior y refresca las pantallas, evitando intentar duplicar una salida virtual ya retirada.
-- El selector vuelve a estar disponible cuando termina una conexión, incluso si falla.
+- Vídeo automático H264 cuando es compatible, con NVENC si el anfitrión supera una prueba real de codificación.
+- Perfil inicial equilibrado de hasta 720p/30 fps y 3 Mbit/s para reducir carga de red. Las opciones de calidad se conservan.
+- Capturas de respaldo por región X11 con un proceso persistente, evitando arrancar Python y capturar el escritorio completo en cada imagen.
+- Cursor real incluido en vídeo y capturas, más una marca local visible en modo táctil.
+- Recuperación de conexiones de vídeo silenciosas y reintentos después de fallos temporales.
+- Etiquetas visibles de transmisión/calidad y estado con modo activo y fps en los ajustes laterales.
 
-Actualiza PhoneBox Custom sin desinstalar. En la laptop de prueba EVDI ya está cargado por el ensayo de un solo arranque; esta actualización conserva esa condición y no activa su carga permanente.
+Ensayos locales: H264/NVENC sintético durante tres minutos cerca de 30 fps con un cuadro perdido de unos 5.400; respaldo JPEG durante un minuto a 7,6 fps. Estas cifras son del anfitrión y navegador local: todavía se debe validar la experiencia real por Wi-Fi en Android. Mediciones y límites en docs/SCREEN-PERFORMANCE.md.
+
+Actualizar APK y agente. La firma y vinculación se conservan. La prueba de EVDI sigue siendo de un solo arranque; no se cambió a carga permanente.

@@ -64,6 +64,9 @@
 .rd-zoom { flex: 1; min-width: 80px; accent-color: #62dfc3; }
 .rd-zoom-label { width: 42px; font-size: 12px; text-align: center; }
 .rd-viewbar .rd-button { flex: 1; }
+.rd-stream-status { font-size: 12px; color: #62dfc3; }
+.rd-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: #b9c8d3; }
+.rd-field select { width: 100%; }
 .rd-gesture-help { font-size: 12px; line-height: 1.6; color: #9eafbc; }
 .rd-text { width: 100%; min-width: 0; }
 .rd-note { position: absolute; bottom: max(8px, env(safe-area-inset-bottom)); right: calc(max(8px, env(safe-area-inset-right)) + 60px); width: max-content; max-width: calc(100% - 84px); z-index: 6; background: #17232df5; color: #edf3f7; border-radius: 12px; padding: 10px 14px; font-size: 12px; box-shadow: 0 6px 20px #0006; }
