@@ -15,7 +15,7 @@ work, not video playback or fast games.
 3. Select `eDP-1` to mirror the laptop. **View only** switches to control mode
    when the widget's control permission is enabled. Tap to click; drag and release
    to move; the toolbar offers right/double click, scrolling, keys and text.
-4. With the virtual driver enabled, press **Extend desktop** to enable a detected
+4. On separately validated hardware with an existing virtual output, press **Extend desktop** to enable a detected
    virtual output at 1280 × 720 to the right of the primary display. The view
    selects the virtual output. Switch back to control mode to interact with it.
 5. Move a window right from the laptop or use **Move window right** after focusing
@@ -31,18 +31,18 @@ Linux X11, Python 3 with Pillow's XCB capture support, xrandr and xdotool are
 required. This laptop has Pillow and libxdo; the xdotool executable is installed
 only for the user at `~/.local/share/PhoneBox/tools/bin/xdotool`.
 
-This laptop's Cinnamon session ignores logical monitors created with only
-`xrandr --setmonitor`, so those are not presented as working extended displays.
-Its installed `vkms` kernel module creates a real output and works with Xorg's
-automatic GPU hotplug. To enable it after a reboot, run on the laptop:
+## Virtual display compatibility incident
 
-```sh
-pkexec /usr/sbin/modprobe vkms
-```
+On this Intel/NVIDIA Linux Mint laptop, loading the VKMS virtual display driver
+caused the local screen to become black. A reboot restored the physical display
+and unloaded VKMS. The driver was loaded only for the running session; no boot
+configuration was installed. **Do not load VKMS again on this laptop.**
 
-Mint can request local administrator authorization. No persistent boot setting,
-Xorg configuration or automatic-start setting is changed. Output names may vary,
-for example `Virtual-2-1`; the app discovers them rather than hard-coding one.
+For this laptop, test only viewing and controlling the existing `eDP-1` display.
+Extended desktop support is experimental and is not validated for this hardware.
+The app cannot load a kernel module: extension buttons require an already
+available virtual output and remain disabled when none exists. Do not interpret
+successful display detection or JPEG capture as proof of display-driver stability.
 
 The normal pairing keys and TLS certificate must be preserved when updating the
 agent. Back up its application folder and configuration before deployment.
