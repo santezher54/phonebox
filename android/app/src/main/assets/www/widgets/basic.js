@@ -218,6 +218,7 @@ W.media = {
   create(box, { o }) {
     box.innerHTML = mediaHtml();
     box.classList.toggle('media-centered', o.align === 'center');
+    box.classList.toggle('media-immersive', o.layout === 'immersive');
     box.classList.toggle('media-artwork-fit', o.artworkFit === 'fit');
     const q = (s) => box.querySelector(s);
     const perApp = o.volume === true; // the app's own volume only when this widget opts in (off by default: master volume)

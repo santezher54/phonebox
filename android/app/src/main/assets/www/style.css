@@ -580,6 +580,46 @@ body.offline .w-media.phone-song .offline-msg { display: none; }
 @container (max-width: 224px) { .w-media .vol { display: none; } }
 @container (min-height: 230px) and (min-width: 420px) { .w-media .ic.play { width: 62px; height: 62px; } .w-media .ic { width: 52px; height: 52px; } }
 
+/* Opt-in listening room: reuse the transport and seek controls, including their touch targets. */
+.w-media.media-immersive {
+  padding: 18px 24px;
+  padding: clamp(12px, 5cqh, 32px) clamp(14px, 4cqw, 40px);
+  gap: 10px;
+  background: radial-gradient(ellipse at 0% 0%, rgba(var(--ambient), .26), transparent 75%), var(--card);
+  border: 1px solid rgba(var(--ambient), .22);
+}
+.media-immersive .m-top { gap: 24px; gap: clamp(14px, 5cqw, 48px); }
+.media-immersive .art-wrap { height: min(62cqh, 38cqw); border-radius: 16px; }
+.media-immersive .art-wrap img { z-index: 1; }
+.media-immersive .m-text { flex: 1; gap: 10px; }
+.media-immersive .m-app { align-self: flex-start; padding: 6px 10px; border: 1px solid rgba(var(--ambient), .3); border-radius: 999px; font-size: 11px; letter-spacing: .14em; }
+.media-immersive .m-title { font-size: 30px; font-size: clamp(20px, 5cqw, 52px); font-weight: 700; letter-spacing: -.035em; line-height: 1.08; -webkit-line-clamp: 3; }
+.media-immersive .m-artist { font-size: 15px; font-size: clamp(12px, 2.3cqw, 22px); color: var(--text); opacity: .72; }
+.media-immersive .m-controls { gap: 10px; }
+.media-immersive .ic.play { background: rgb(var(--ambient)); color: #08100f; box-shadow: 0 4px 24px rgba(var(--ambient), .2); }
+.media-immersive .ic:not(.play) { background: var(--card-hi); }
+.media-immersive .vol { margin-inline-start: auto; max-width: 42%; gap: 8px; }
+.media-immersive .fill, .media-immersive .fill::after { background: rgb(var(--ambient)); }
+.media-immersive .times { margin-top: 3px; font-size: 12px; }
+.media-immersive .bar:focus-visible, .media-immersive button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+@container (max-width: 420px) and (min-height: 300px) {
+  .media-immersive .m-top { flex-direction: column; justify-content: center; gap: 16px; }
+  .media-immersive .art-wrap { height: min(42cqh, 70cqw); }
+  .media-immersive .m-text { flex: 0 1 auto; align-items: center; width: 100%; text-align: center; }
+  .media-immersive .m-app { align-self: center; }
+  .media-immersive .m-title { font-size: clamp(20px, 7cqw, 32px); }
+  .media-immersive .m-controls { justify-content: center; flex-wrap: wrap; }
+  .media-immersive .vol { flex: 1 0 100%; max-width: none; margin: 0; }
+}
+@container (max-height: 180px) {
+  .w-media.media-immersive { padding: 8px 12px; gap: 4px; }
+  .media-immersive .m-text { gap: 3px; }
+  .media-immersive .m-app { padding: 2px 6px; font-size: 9px; }
+  .media-immersive .m-title { font-size: 16px; -webkit-line-clamp: 1; }
+  .media-immersive .m-artist { font-size: 11px; }
+  .media-immersive .m-controls { gap: 4px; }
+}
+
 /* Preserve physical transport order and isolate measurements from surrounding RTL labels. */
 [dir="rtl"] :where(.m-controls, .t-val, .g-val, .s-main, .s-main .multi b, .gd-big, .m-row > span:last-child, .wx-temp, .fc-v, .wc-t) {
   direction: ltr;

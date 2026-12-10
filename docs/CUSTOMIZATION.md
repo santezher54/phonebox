@@ -56,6 +56,26 @@ the configuration when you want to apply it. The checked-out template itself is
 included in future source builds; it does not update the installed application.
 The preview screenshot beside that JSON file is a visual reference using demo data.
 
+## Listening room
+
+The **Listening room** template is a full-screen music player. The existing
+Now playing widget now offers **Player layout → Immersive**; Classic remains
+the default. The immersive view uses large cover art, the existing album-color
+ambient tint, prominent transport buttons, seek progress and volume. In portrait,
+the cover and track information stack above the controls. No additional external
+connections, audio capture or animations are introduced.
+
+Choose **Listening room** in the preview page picker. An importable layout is at
+[`extras/customization/music-studio-page.json`](../extras/customization/music-studio-page.json).
+Importing the layout alone into the stock app does not install the new CSS and
+JavaScript. To use this design on the phone, build and install a customized Android
+APK. Rebuild the desktop agent too for its embedded preview and updated catalog.
+Keep the current installed version until the preview design has been reviewed.
+
+Validation: source consistency checks and 41 browser tests passed, including
+landscape/portrait fit, track switching, seeking, play/pause, artwork fit and
+compact volume controls. Preview values and cover art are simulated.
+
 ## Validate and build
 
 Run the source consistency check after changes:

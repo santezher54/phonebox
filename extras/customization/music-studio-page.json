@@ -1,0 +1,26 @@
+{
+  "phonebox": "pages",
+  "version": 1,
+  "pages": [
+    {
+      "id": "music-studio",
+      "title": "Listening room",
+      "icon": "🎧",
+      "widgets": [
+        {
+          "type": "media",
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 6,
+          "options": {
+            "layout": "immersive",
+            "artworkFit": "fit"
+          },
+          "id": "studio-player"
+        }
+      ],
+      "enabled": true
+    }
+  ]
+}
