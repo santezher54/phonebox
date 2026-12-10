@@ -72,6 +72,15 @@ JavaScript. To use this design on the phone, build and install a customized Andr
 APK. Rebuild the desktop agent too for its embedded preview and updated catalog.
 Keep the current installed version until the preview design has been reviewed.
 
+Debug APKs are named **PhoneBox Custom** and use the application ID
+`net.oxog.phonebox.deskpanel.custom`. They can be installed alongside the upstream
+app. Pair the custom app over Wi-Fi using the desktop agent's QR code; the
+upstream agent's USB installer still targets the official package. Release builds
+keep the upstream application ID and require a compatible signing key to update
+an existing installation. GitHub's debug signing key is temporary, so preserve
+the installed app until a stable private signing setup is prepared for future
+custom APK updates.
+
 Validation: source consistency checks and 41 browser tests passed, including
 landscape/portrait fit, track switching, seeking, play/pause, artwork fit and
 compact volume controls. Preview values and cover art are simulated.
