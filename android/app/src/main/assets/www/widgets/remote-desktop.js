@@ -1,5 +1,6 @@
 import { API, PANEL_HEADERS, api, curPage, pages, h, tp } from '../main.js';
 import { W } from '../registry.js';
+import { desktopVideoSupported, streamDesktopVideo } from './desktop-video.js';
 
 W['remote-desktop'] = {
   needs: ['tick'],
@@ -15,7 +16,8 @@ W['remote-desktop'] = {
     const stage = h('div', 'rd-stage');
     const image = h('img', 'rd-image'); image.alt = tp('Laptop screen'); image.draggable = false;
     const placeholder = h('div', 'rd-placeholder');
-    stage.append(image, placeholder);
+    const video = h('video', 'rd-video'); video.muted = true; video.autoplay = true; video.playsInline = true; video.hidden = true;
+    stage.append(video, image, placeholder);
     const dock = h('div', 'rd-dock');
     const settings = h('section', 'rd-settings'); settings.hidden = true;
     settings.setAttribute('aria-label', tp('Viewer settings'));
@@ -25,6 +27,7 @@ W['remote-desktop'] = {
     const toolbar = h('div', 'rd-toolbar');
     const cursor = h('div', 'rd-cursor'); cursor.hidden = true; stage.append(cursor);
     let inputMode = 'view', pointer = { x: .5, y: .5 }, pendingMove = null, moveBusy = false, moveTimer = 0;
+    let videoCapable = false, videoBusy = false, videoActive = false, videoFailed = false;
     let refreshMs = 160, lastTap = 0, inputEpoch = 0, inputChain = Promise.resolve();
     const inputSelect = h('select', 'rd-input-mode'); inputSelect.setAttribute('aria-label', tp('Input mode'));
     for (const [value, label] of [['view', 'View only'], ['touch', 'Direct touch'], ['trackpad', 'Touchpad']]) {
@@ -43,7 +46,7 @@ W['remote-desktop'] = {
       element.addEventListener('click', fn); parent.append(element); return element;
     };
     const clearImage = () => {
-      image.removeAttribute('src'); placeholder.hidden = running;
+      image.removeAttribute('src'); video.pause(); video.hidden = true; videoActive = false; image.hidden = false; placeholder.hidden = running;
       if (currentUrl) URL.revokeObjectURL(currentUrl);
       currentUrl = '';
     };
@@ -111,6 +114,7 @@ W['remote-desktop'] = {
           option.value = screen.id; display.append(option);
         }
         if ([...display.options].some(item => item.value === old)) display.value = old;
+        videoCapable = !!result.videoAvailable && desktopVideoSupported();
         canControl = !!result.canControl;
         if (!canControl) control = false;
         if (old && old !== display.value) { inputEpoch++; pendingMove = null; pointer = { x: .5, y: .5 };
@@ -124,15 +128,16 @@ W['remote-desktop'] = {
     };
     button('Refresh displays', load, settings);
     settings.append(display);
-    display.addEventListener('change', () => { inputEpoch++; pendingMove = null; pointer = { x: .5, y: .5 }; resetView(); touches.clear(); startPoint = null; epoch++; control = false; if (controller) controller.abort(); clearImage(); paint(); });
+    display.addEventListener('change', () => { videoFailed = false; inputEpoch++; pendingMove = null; pointer = { x: .5, y: .5 }; resetView(); touches.clear(); startPoint = null; epoch++; control = false; if (controller) controller.abort(); clearImage(); paint(); });
     async function poll() {
       clearTimeout(timer); timer = 0;
       if (!running || !visible() || inflight) return;
+      if (transport.value === 'video' && videoCapable && !videoFailed) { if (!videoBusy) playVideo(); return; }
       inflight = true; const stamp = epoch;
       const request = new AbortController(); controller = request;
       const timeout = setTimeout(() => request.abort(), 10000);
       try {
-        const response = await fetch(`${API}${path}frame?${query}&screen=${encodeURIComponent(display.value)}`,
+        const response = await fetch(`${API}${path}frame?${query}&screen=${encodeURIComponent(display.value)}&quality=${quality.value}`,
           { headers: { ...PANEL_HEADERS, 'X-PhoneBox-Timeout': '10000' }, cache: 'no-store', signal: request.signal });
         if (!response.ok) throw new Error('frame');
         const blob = await response.blob();
@@ -166,9 +171,10 @@ W['remote-desktop'] = {
     const geometry = () => {
       const bounds = stage.getBoundingClientRect();
       const rect = { left: bounds.left + stage.clientLeft, top: bounds.top + stage.clientTop, width: stage.clientWidth, height: stage.clientHeight };
-      if (!image.naturalWidth || !image.naturalHeight || !rect.width || !rect.height) return null;
-      const base = (fit === 'fill' ? Math.max : Math.min)(rect.width / image.naturalWidth, rect.height / image.naturalHeight);
-      const width = image.naturalWidth * base * zoom, height = image.naturalHeight * base * zoom;
+      if (!(videoActive ? video.videoWidth && video.videoHeight : image.naturalWidth && image.naturalHeight) || !rect.width || !rect.height) return null;
+      const iw = videoActive ? video.videoWidth : image.naturalWidth, ih = videoActive ? video.videoHeight : image.naturalHeight;
+      const base = (fit === 'fill' ? Math.max : Math.min)(rect.width / iw, rect.height / ih);
+      const width = iw * base * zoom, height = ih * base * zoom;
       return { rect, width, height, left: (rect.width - width) / 2 + panX, top: (rect.height - height) / 2 + panY };
     };
     const renderView = () => {
@@ -178,6 +184,7 @@ W['remote-desktop'] = {
         panY = Math.max(-Math.max(0, (g.height - g.rect.height) / 2), Math.min(Math.max(0, (g.height - g.rect.height) / 2), panY));
         image.style.width = `${g.width}px`; image.style.height = `${g.height}px`;
         image.style.left = `${(g.rect.width - g.width) / 2 + panX}px`; image.style.top = `${(g.rect.height - g.height) / 2 + panY}px`;
+        for (const key of ['width', 'height', 'left', 'top']) video.style[key] = image.style[key];
       }
       const cg = geometry();
       if (cg) { cursor.style.left = `${cg.left + pointer.x * cg.width}px`; cursor.style.top = `${cg.top + pointer.y * cg.height}px`; }
@@ -251,13 +258,36 @@ W['remote-desktop'] = {
       try { await command({ action: 'move', ...target }); } finally { moveBusy = false; if (pendingMove) moveTimer = setTimeout(sendMove, 80); }
     };
     const queueMove = () => { pendingMove = { ...pointer }; if (!moveBusy && !moveTimer) moveTimer = setTimeout(sendMove, 80); };
+    const quality = h('select', 'rd-quality'); quality.setAttribute('aria-label', tp('Image quality'));
+    for (const [value, label] of [['sharp', 'High quality · native detail'], ['balanced', 'Balanced quality'], ['eco', 'Lower bandwidth']]) { const option = h('option', '', tp(label)); option.value = value; quality.append(option); }
+    const transport = h('select', 'rd-transport'); transport.setAttribute('aria-label', tp('Display transmission'));
+    for (const [value, label] of [['video', 'Continuous video · up to 30 fps'], ['snapshots', 'High-quality snapshots']]) { const option = h('option', '', tp(label)); option.value = value; transport.append(option); }
+    settings.append(transport, quality);
+    const restartMedia = () => { epoch++; videoFailed = false; if (controller) controller.abort(); clearTimeout(timer); timer = 0; clearImage(); if (running && !videoBusy && !inflight) poll(); };
+    quality.addEventListener('change', restartMedia); transport.addEventListener('change', restartMedia);
+    speed.addEventListener('change', restartMedia);
+    async function playVideo() {
+      if (videoBusy || !running || !visible()) return;
+      videoBusy = true; const stamp = epoch, request = new AbortController(); controller = request;
+      videoActive = true; video.hidden = false; image.hidden = true; placeholder.hidden = true;
+      try {
+        await streamDesktopVideo(video, `${API}${path}stream?${query}&screen=${encodeURIComponent(display.value)}&quality=${quality.value}&fps=${refreshMs > 160 ? 15 : 30}`,
+          { ...PANEL_HEADERS, 'X-PhoneBox-Timeout': '15000' }, request.signal);
+      } catch (_) {
+        if (running && stamp === epoch && !request.signal.aborted) { videoFailed = true; say(tp('Video unavailable. Using high-quality snapshots.')); }
+      } finally {
+        videoBusy = false; videoActive = false; video.hidden = true; image.hidden = false;
+        if (controller === request) controller = null;
+        if (alive && running && visible()) timer = setTimeout(poll, 100);
+      }
+    }
     const closeExpanded = event => {
       if (!keyboard.hidden) { keyboard.hidden = true; text.blur(); event.preventDefault(); }
       else if (!settings.hidden) { settings.hidden = true; event.preventDefault(); }
       else if (expanded) { resizeView(false); event.preventDefault(); }
     };
     document.addEventListener('phonebox:close-remote-view', closeExpanded);
-    image.addEventListener('load', renderView);
+    image.addEventListener('load', renderView); video.addEventListener('loadedmetadata', renderView);
     const observer = new ResizeObserver(renderView); observer.observe(stage);
     stage.setAttribute('aria-label', tp('Touch canvas: pinch to zoom, two fingers to pan; enable control to click.'));
     const centre = () => {

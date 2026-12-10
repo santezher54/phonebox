@@ -1,15 +1,15 @@
-PhoneBox Custom 0.11.5 replaces the remote desktop control wall with an immersive viewer.
+PhoneBox Custom 0.11.6 improves screen quality and adds continuous video.
 
-- Connect once to open a full-app canvas with a compact floating dock.
-- Choose View only, Direct touch or Touchpad explicitly. Touchpad moves a relative pointer instead of dragging windows on every swipe.
-- Tap to click, hold for a right click; in Touchpad mode, use two fingers to scroll and double tap then hold to drag. Pinch to zoom.
-- Keep the session and typed text when rotating the phone or resizing for the keyboard. Back closes the keyboard/settings before leaving the viewer.
-- Access scaling, refresh mode and gesture guidance from the settings menu; open the keyboard separately.
-- Responsive refresh reduces the wait between snapshots; Battery saver remains available.
+- Continuous VP8/WebM video targets up to 1080p at 30 fps, with bounded buffering and a paired TLS connection. Actual rate depends on the laptop, phone and network.
+- High-quality snapshots preserve native screen pixels (up to 4K) using lossless PNG for crisp text. Balanced and lower-bandwidth presets are available.
+- Playback stops on disconnect, backgrounding, permission revocation or a changed monitor geometry; snapshots remain a fallback if video is unavailable.
 
-Update both the phone APK and matching laptop agent. Pairing and the permanent
-signing identity are preserved. This is an independent viewer inspired by familiar
-remote-desktop interactions, not the spacedesk driver or streaming engine. The
-current JPEG capture cannot match video streaming; drags are applied on release.
-Canvas scaling does not change the laptop's outputs. VKMS remains disabled on
-this Intel/NVIDIA Mint laptop because the earlier experiment caused a black screen.
+Update both the phone APK and matching Linux agent. Linux video requires GStreamer
+with ximagesrc, vp8enc and webmmux; they are present on this laptop. Pairing and
+signing identity remain unchanged.
+
+This release does not turn the phone into an extended monitor on this laptop.
+The Intel spare-output trial was rejected by the GPU and automatically reverted.
+VKMS remains disabled after its earlier black-screen incident. A compatible
+virtual-display backend or a physical display emulator is still needed for true
+extension; no replacement kernel driver has been installed or loaded.

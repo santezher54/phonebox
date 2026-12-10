@@ -74,8 +74,22 @@ public class RemoteDesktopTests
     }
 
     [Fact]
-    public void LanAllowListExposesOnlyTheThreeDesktopRoutes()
+    public void VideoPresetsAreBoundedAndPreserveOrientation()
     {
+        Assert.True(RemoteDesktop.ValidQuality("sharp"));
+        Assert.False(RemoteDesktop.ValidQuality("arbitrary"));
+        Assert.Equal((1920, 1080, 12000000), RemoteDesktop.VideoSize(1920, 1080, "sharp"));
+        var portrait = RemoteDesktop.VideoSize(1080, 1920, "sharp");
+        Assert.True(portrait.Width <= 1920 && portrait.Height <= 1080);
+        Assert.Equal(0, portrait.Width % 2); Assert.Equal(0, portrait.Height % 2);
+        var large = RemoteDesktop.VideoSize(7680, 4320, "eco");
+        Assert.Equal((960, 540, 2500000), large);
+    }
+
+    [Fact]
+    public void LanAllowListExposesOnlyTheDesktopRoutes()
+    {
+        Assert.True(Lan.AllowedOverLan("/api/desktop/stream"));
         Assert.True(Lan.AllowedOverLan("/api/desktop/status"));
         Assert.True(Lan.AllowedOverLan("/api/desktop/frame"));
         Assert.True(Lan.AllowedOverLan("/api/desktop/input"));

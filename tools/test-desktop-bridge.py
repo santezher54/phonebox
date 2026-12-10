@@ -30,6 +30,19 @@ class ScreensTests(unittest.TestCase):
             self.assertEqual(bridge.main({'action': 'extend', 'screen': 'anything;exec'}), {'ok': True})
             self.assertEqual(run.call_args_list[-1].args[0], ['/usr/bin/xrandr', '--output', 'Virtual-2-1', '--mode', '1280x720', '--right-of', 'eDP-1'])
 
+    def test_sharp_capture_preserves_native_pixels_without_jpeg_loss(self):
+        import base64, io
+        from PIL import Image
+        monitor = ' 0: +*eDP-1 1920/344x1080/194+0+0 eDP-1'
+        query = 'Screen 0: current 1920 x 1080\neDP-1 connected primary 1920x1080+0+0'
+        original = Image.new('RGB', (1920,1080), (16,127,240))
+        with patch.object(bridge.subprocess, 'run', side_effect=[SimpleNamespace(stdout=monitor), SimpleNamespace(stdout=query)]), patch('PIL.ImageGrab.grab', return_value=original):
+            frame = bridge.main({'action':'frame','screen':'eDP-1','quality':'sharp'})
+        image = Image.open(io.BytesIO(base64.b64decode(frame['jpeg'])))
+        self.assertEqual(frame['mime'],'image/png')
+        self.assertEqual(image.size,(1920,1080))
+        self.assertEqual(image.getpixel((100,100)),(16,127,240))
+
     def test_extension_without_a_real_virtual_output_is_refused(self):
         monitor = ' 0: +*eDP-1 1920/344x1080/194+0+0 eDP-1'
         with patch.object(bridge.subprocess, 'run', side_effect=[SimpleNamespace(stdout=monitor), SimpleNamespace(stdout='eDP-1 connected primary 1920x1080+0+0')]):

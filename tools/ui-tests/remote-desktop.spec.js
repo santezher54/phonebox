@@ -171,3 +171,35 @@ test('resizing for the phone keyboard or rotation keeps the session and entered 
   await expect(box).toHaveClass(/rd-connected/);
   await expect(box.getByRole('textbox')).toHaveValue('Keep this text');
 });
+
+test('continuous VP8 video decodes through the paired fetch path and stops cleanly',async ({page})=>{
+  const fs=require('fs'),path=require('path');
+  const base64=fs.readFileSync(path.join(__dirname,'fixtures/desktop-vp8.webm')).toString('base64');
+  const box=await setup(page);
+  await page.evaluate(({base64})=>{
+    const previous=window.fetch;const data=Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
+    window.fetch=async (url,init)=>{
+      if(String(url).includes('/desktop/status'))return new Response(JSON.stringify({supported:true,canControl:true,videoAvailable:true,screens:[{id:'Demo display',width:1920,height:1080,x:0,y:0}]}),{headers:{'Content-Type':'application/json'}});
+      if(String(url).includes('/desktop/stream')){
+        window.videoSignal=init.signal;let offset=0,stopped=false;
+        return new Response(new ReadableStream({start(controller){
+          init.signal.addEventListener('abort',()=>{stopped=true;try{controller.close();}catch(_){}});
+          const pump=()=>{if(stopped)return;if(offset<data.length){const end=Math.min(offset+8192,data.length);controller.enqueue(data.slice(offset,end));offset=end;setTimeout(pump,40);}};pump();
+        },cancel(){stopped=true;}}),{headers:{'Content-Type':'video/webm'}});
+      }
+      return previous(url,init);
+    };
+  },{base64});
+  await box.getByRole('button',{name:'Start desktop view',exact:true}).click();
+  await box.getByRole('button',{name:'Viewer settings',exact:true}).click();
+  await box.getByRole('button',{name:'Refresh displays',exact:true}).click();
+  await box.getByRole('combobox',{name:'Display transmission'}).selectOption('snapshots');
+  await box.getByRole('combobox',{name:'Display transmission'}).selectOption('video');
+  await expect.poll(()=>box.locator('video').evaluate(v=>v.videoWidth)).toBe(640);
+  await expect(box.locator('video')).toBeVisible();
+  await expect.poll(()=>box.locator('video').evaluate(v=>v.currentTime)).toBeGreaterThan(0);
+  await box.getByRole('button',{name:'Close settings',exact:true}).click();
+  await box.getByRole('button',{name:'Stop desktop view',exact:true}).click();
+  expect(await page.evaluate(()=>window.videoSignal.aborted)).toBe(true);
+  await expect(box.locator('video')).not.toHaveAttribute('src',/blob:/);
+});

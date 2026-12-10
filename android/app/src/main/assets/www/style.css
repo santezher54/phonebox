@@ -35,7 +35,7 @@
 .w.remote-desktop { position: relative; display: block; padding: 0; overflow: hidden; background: #05070a; border: 0; border-radius: 14px; color: #eef2f6; }
 .rd-stage { position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; overscroll-behavior: contain; background: #05070a; }
 .rd-stage.controlling { cursor: crosshair; }
-.rd-image { display: block; position: absolute; object-fit: fill; pointer-events: none; max-width: none; }
+.rd-image, .rd-video { display: block; position: absolute; object-fit: fill; pointer-events: none; max-width: none; }
 .rd-placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 28px; background: radial-gradient(ellipse at 50% 20%, #172c38, #070c12 65%); }
 .rd-connect-icon { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 20px; font-size: 38px; color: #62dfc3; background: #62dfc312; border: 1px solid #62dfc32b; }
 .rd-placeholder h2 { font-size: clamp(18px, 3vw, 28px); font-weight: 600; letter-spacing: -.5px; }

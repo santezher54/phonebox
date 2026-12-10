@@ -9,8 +9,8 @@ Last updated: 2026-11-26 (PhoneBox 0.9.30).
 ## What stays on your devices
 
 - **Remote desktop (Linux X11)**: disabled until a Remote desktop widget explicitly allows screen sharing.
-  Pressing Start requests JPEG snapshots of the selected display over the existing paired, certificate-pinned
-  USB/Wi-Fi connection. Capture stops when the view is stopped, hidden or backgrounded. The latest frame is held
+  Pressing Connect requests JPEG/PNG snapshots or an opt-in VP8/WebM video stream of the selected display over the existing paired, certificate-pinned
+  USB/Wi-Fi connection. Capture stops when the view is stopped, hidden or backgrounded. The latest snapshot is held
   in agent memory; frames are not written to disk or sent to any third party. A separate control opt-in
   permits bounded mouse gestures, keyboard keys and text entered by the user. Text is sent as an encrypted request
   body, never in a URL, and is not logged or saved by PhoneBox. Disabling the page, removing the widget or revoking

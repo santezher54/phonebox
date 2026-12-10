@@ -17040,6 +17040,14 @@
     "Battery saver": "Ahorro de batería",
     "Touchpad: slide to move, tap to click, hold for right click. Two fingers scroll; pinch to zoom. Double tap and hold to drag.": "Touchpad: desliza para mover el puntero, toca para hacer clic y mantén pulsado para clic derecho. Dos dedos desplazan el contenido; pellizca para ampliar. Toca dos veces y mantén para arrastrar.",
     "Direct touch: tap a target, drag to move it, hold for right click. Two fingers move the view; pinch to zoom.": "Táctil: toca un elemento, arrastra para moverlo o mantén para clic derecho. Mueve la vista con dos dedos y pellizca para ampliar.",
+    "Image quality": "Calidad de imagen",
+    "High quality · native detail": "Alta calidad · detalle nativo",
+    "Balanced quality": "Calidad equilibrada",
+    "Lower bandwidth": "Menor consumo de red",
+    "Display transmission": "Transmisión de pantalla",
+    "Continuous video · up to 30 fps": "Vídeo continuo · hasta 30 fps",
+    "High-quality snapshots": "Capturas de alta calidad",
+    "Video unavailable. Using high-quality snapshots.": "Vídeo no disponible. Se usarán capturas de alta calidad.",
   });
 
   function resolveLang(p) {

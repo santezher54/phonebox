@@ -63,10 +63,16 @@ def main(request):
     if x < 0 or y < 0 or x + monitor["width"] > image.width or y + monitor["height"] > image.height:
         raise ValueError("Display changed")
     image = image.crop((x, y, x + monitor["width"], y + monitor["height"])).convert("RGB")
-    image.thumbnail((1280, 900))
+    quality = request.get("quality", "balanced")
+    if quality not in ("eco", "balanced", "sharp"):
+        raise ValueError("Unknown quality")
+    image.thumbnail((3840, 2160) if quality == "sharp" else (1920, 1080) if quality == "balanced" else (1280, 900))
     output = io.BytesIO()
-    image.save(output, format="JPEG", quality=65)
-    return dict(jpeg=base64.b64encode(output.getvalue()).decode("ascii"))
+    if quality == "sharp":
+        image.save(output, format="PNG", compress_level=1)
+    else:
+        image.save(output, format="JPEG", quality=85 if quality == "balanced" else 65)
+    return dict(jpeg=base64.b64encode(output.getvalue()).decode("ascii"), mime="image/png" if quality == "sharp" else "image/jpeg")
 
 
 if __name__ == "__main__":

@@ -9,7 +9,9 @@ public sealed class RemoteDesktop(ConfigStore config)
 {
     public const string WidgetType = "remote-desktop";
     private readonly SemaphoreSlim capture = new(1, 1), input = new(1, 1);
+    private readonly SemaphoreSlim encoders = new(2, 2);
     private byte[]? picture;
+    private string pictureMime = "image/jpeg", pictureQuality = "";
     private string? pictureScreen;
     private long pictureAt;
     private JsonElement? inputScreens;
@@ -76,30 +78,34 @@ public sealed class RemoteDesktop(ConfigStore config)
             return Results.Json(new { supported = true, screens = state.GetProperty("screens"),
                 extensionAvailable = state.GetProperty("extensionAvailable").GetBoolean(),
                 virtualAvailable = state.GetProperty("virtualAvailable").GetBoolean(), virtualActive = state.GetProperty("virtualActive").GetBoolean(),
+                videoAvailable = ToolProcess.Find("gst-launch-1.0") is not null,
                 canControl = Xdo is not null && Allowed(config.Get(), page, widget, control: true) });
         }
         catch (Exception ex) when (ex is IOException or TimeoutException or JsonException)
         { return Results.Json(new { supported = false, error = "Desktop capture is unavailable. Check X11 and Python Pillow." }); }
     }
 
-    private async Task<IResult> Frame(string page, string widget, string screen, HttpContext ctx)
+    private async Task<IResult> Frame(string page, string widget, string screen, string? quality, HttpContext ctx)
     {
+        quality ??= "balanced";
         ctx.Response.Headers.CacheControl = "no-store";
+        if (!ValidQuality(quality)) return Results.BadRequest();
         if (!Allowed(config.Get(), page, widget)) return Denied();
         if (!Supported || screen.Length > 100) return Results.BadRequest();
         if (!await capture.WaitAsync(0, ctx.RequestAborted)) return Results.StatusCode(429);
         try
         {
             var now = Environment.TickCount64;
-            if (picture is null || pictureScreen != screen || now - pictureAt > 80)
+            if (picture is null || pictureScreen != screen || pictureQuality != quality || now - pictureAt > 80)
             {
-                var frame = await Helper(new { action = "frame", screen }, ctx.RequestAborted);
+                var frame = await Helper(new { action = "frame", screen, quality }, ctx.RequestAborted);
                 picture = Convert.FromBase64String(frame.GetProperty("jpeg").GetString()!);
-                pictureScreen = screen; pictureAt = now;
+                pictureScreen = screen; pictureAt = now; pictureQuality = quality;
+                pictureMime = frame.TryGetProperty("mime", out var mime) && mime.GetString() == "image/png" ? "image/png" : "image/jpeg";
             }
             // A local settings change while capture ran revokes access to the resulting picture as well.
             if (!Allowed(config.Get(), page, widget)) { picture = null; return Denied(); }
-            return Results.Bytes(picture, "image/jpeg");
+            return Results.Bytes(picture, pictureMime);
         }
         catch (Exception ex) when (ex is IOException or TimeoutException or JsonException or FormatException)
         { picture = null; return Results.Json(new { error = "Desktop capture failed. Try refreshing the screen list." }, statusCode: 503); }
@@ -184,10 +190,95 @@ public sealed class RemoteDesktop(ConfigStore config)
         finally { input.Release(); }
     }
 
+    internal static bool ValidQuality(string quality) => quality is "eco" or "balanced" or "sharp";
+    internal static (int Width, int Height, int Bitrate) VideoSize(int width, int height, string quality)
+    {
+        var maxWidth = quality == "eco" ? 960 : quality == "balanced" ? 1280 : 1920;
+        var maxHeight = quality == "eco" ? 540 : quality == "balanced" ? 720 : 1080;
+        var scale = Math.Min(1d, Math.Min((double)maxWidth / width, (double)maxHeight / height));
+        return (Math.Max(2, (int)(width * scale) / 2 * 2), Math.Max(2, (int)(height * scale) / 2 * 2), quality == "sharp" ? 12000000 : quality == "balanced" ? 6000000 : 2500000);
+    }
+
+    private async Task Video(string page, string widget, string screen, string? quality, int? fps, HttpContext ctx)
+    {
+        quality ??= "sharp"; fps ??= 30;
+        ctx.Response.Headers.CacheControl = "no-store";
+        if (!Allowed(config.Get(), page, widget)) { await Denied().ExecuteAsync(ctx); return; }
+        var tool = ToolProcess.Find("gst-launch-1.0");
+        if (!Supported || tool is null) { ctx.Response.StatusCode = 503; return; }
+        if (!ValidQuality(quality) || fps is not (15 or 30) || screen.Length > 100) { ctx.Response.StatusCode = 400; return; }
+        if (!await encoders.WaitAsync(0, ctx.RequestAborted)) { ctx.Response.StatusCode = 429; return; }
+        Process? process = null;
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+        Task? watch = null, diagnostic = null;
+        try
+        {
+            var state = await Helper(new { action = "status" }, lifetime.Token);
+            var monitor = state.GetProperty("screens").EnumerateArray().FirstOrDefault(s => s.GetProperty("id").GetString() == screen);
+            if (monitor.ValueKind != JsonValueKind.Object) { ctx.Response.StatusCode = 400; return; }
+            var x = monitor.GetProperty("x").GetInt32(); var y = monitor.GetProperty("y").GetInt32();
+            var width = monitor.GetProperty("width").GetInt32(); var height = monitor.GetProperty("height").GetInt32();
+            if (x < 0 || y < 0 || width <= 0 || height <= 0 || (long)width * height > 40000000) { ctx.Response.StatusCode = 400; return; }
+            var size = VideoSize(width, height, quality);
+            var start = new ProcessStartInfo(tool) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, WorkingDirectory = AppPaths.NeutralCwd };
+            string N(int n) => n.ToString(CultureInfo.InvariantCulture);
+            var args = new[] { "-q", "ximagesrc", "use-damage=false", "show-pointer=false", "do-timestamp=true",
+                "startx=" + N(x), "starty=" + N(y), "endx=" + N(x + width - 1), "endy=" + N(y + height - 1),
+                "!", "video/x-raw,framerate=" + N(fps.Value) + "/1", "!", "queue", "leaky=downstream", "max-size-buffers=2", "max-size-bytes=0", "max-size-time=0",
+                "!", "videoconvert", "!", "videoscale", "!", "video/x-raw,width=" + N(size.Width) + ",height=" + N(size.Height),
+                "!", "vp8enc", "deadline=1", "cpu-used=8", "threads=4", "target-bitrate=" + N(size.Bitrate), "keyframe-max-dist=" + N(fps.Value / 2),
+                "!", "webmmux", "streamable=true", "min-cluster-duration=100000000", "max-cluster-duration=200000000", "!", "fdsink", "fd=1", "sync=false" };
+            foreach (var arg in args) start.ArgumentList.Add(arg);
+            process = Process.Start(start) ?? throw new IOException("Video encoder unavailable");
+            // Drain diagnostics without retaining or logging desktop data or environment.
+            diagnostic = process.StandardError.BaseStream.CopyToAsync(Stream.Null, lifetime.Token);
+            watch = Task.Run(async () => {
+                var tick = 0;
+                try {
+                    while (!lifetime.IsCancellationRequested) {
+                        await Task.Delay(250, lifetime.Token);
+                        if (!Allowed(config.Get(), page, widget)) { lifetime.Cancel(); break; }
+                        if (++tick % 8 == 0) {
+                            var current = await Helper(new { action = "status" }, lifetime.Token);
+                            var same = current.GetProperty("screens").EnumerateArray().Any(s => s.GetRawText() == monitor.GetRawText());
+                            if (!same) { lifetime.Cancel(); break; }
+                        }
+                    }
+                } catch (Exception ex) when (ex is IOException or TimeoutException or JsonException or OperationCanceledException) { lifetime.Cancel(); }
+            }, lifetime.Token);
+            ctx.Response.ContentType = "video/webm";
+            var buffer = new byte[65536];
+            while (!lifetime.IsCancellationRequested)
+            {
+                var count = await process.StandardOutput.BaseStream.ReadAsync(buffer, lifetime.Token).AsTask().WaitAsync(TimeSpan.FromSeconds(10), lifetime.Token);
+                if (count == 0) { if (!ctx.Response.HasStarted) ctx.Response.StatusCode = 503; break; }
+                if (!Allowed(config.Get(), page, widget)) break;
+                await ctx.Response.Body.WriteAsync(buffer.AsMemory(0, count), lifetime.Token);
+                await ctx.Response.Body.FlushAsync(lifetime.Token);
+            }
+            lifetime.Cancel();
+
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or TimeoutException or JsonException or System.ComponentModel.Win32Exception)
+        { if (!ctx.Response.HasStarted && !ctx.RequestAborted.IsCancellationRequested) ctx.Response.StatusCode = 503; }
+        finally
+        {
+            lifetime.Cancel();
+            if (process is not null) {
+                try { if (!process.HasExited) process.Kill(entireProcessTree: true); await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3)); } catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or System.ComponentModel.Win32Exception) { }
+                process.Dispose();
+            }
+            if (diagnostic is not null) { try { await diagnostic.WaitAsync(TimeSpan.FromSeconds(3)); } catch (Exception ex) when (ex is OperationCanceledException or IOException or TimeoutException or ObjectDisposedException) { } }
+            if (watch is not null) { try { await watch; } catch (OperationCanceledException) { } }
+            encoders.Release();
+        }
+    }
+
     public static void Map(WebApplication app)
     {
         app.MapGet("/api/desktop/status", (string page, string widget, RemoteDesktop service, CancellationToken ct) => service.Status(page, widget, ct));
-        app.MapGet("/api/desktop/frame", (string page, string widget, string screen, RemoteDesktop service, HttpContext ctx) => service.Frame(page, widget, screen, ctx));
+        app.MapGet("/api/desktop/frame", (string page, string widget, string screen, string? quality, RemoteDesktop service, HttpContext ctx) => service.Frame(page, widget, screen, quality, ctx));
+        app.MapGet("/api/desktop/stream", (string page, string widget, string screen, string? quality, int? fps, RemoteDesktop service, HttpContext ctx) => service.Video(page, widget, screen, quality, fps, ctx));
         app.MapPost("/api/desktop/input", (string page, string widget, DesktopInput value, RemoteDesktop service, CancellationToken ct) => service.Input(page, widget, value, ct));
     }
 }
