@@ -189,6 +189,8 @@ Musl Linux (such as Alpine) has no release build. See the [full compatibility ta
 | [GitHub Copilot CLI](docs/COPILOT-CLI.md) | A Copilot CLI session's state on the panel, through its hooks and the webhook API |
 | [QNAP NAS](docs/QNAP.md) | Running the agent in Container Station |
 | [Development](docs/DEVELOPMENT.md) | Architecture, local demo, builds, tests, widget sources and isolated agent runs |
+| [Virtual monitor architecture](docs/VIRTUAL-MONITOR-ARCHITECTURE.md) | X11 prototype, backends, implementation phases and hardware validation limits |
+| [Virtual monitor protocol](docs/VIRTUAL-MONITOR-PROTOCOL.md) | Session control, video, topology generations and touch input |
 | [Contributing](CONTRIBUTING.md) | Contribution scope, review expectations, privacy and required checks |
 | [Changelog](CHANGELOG.md) | Release history and unreleased changes |
 | [Release checklist](docs/RELEASING.md) | Maintainer build, signing and publication workflow |

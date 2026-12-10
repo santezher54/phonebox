@@ -431,7 +431,7 @@ W['remote-desktop'] = {
     box.append(stage, top, dock, settings, keyboard, note); paint(); load();
     return {
       update() {
-        if (!visible()) { if (expanded) resizeView(false); if (currentUrl) { epoch++; if (controller) controller.abort(); clearImage(); } paint(); return; }
+        if (!visible()) { if (session.state || videoBusy) stop(); if (expanded) resizeView(false); if (currentUrl) { epoch++; if (controller) controller.abort(); clearImage(); } paint(); return; }
         paint(); if (running && !timer && !inflight) poll();
       },
       destroy() { resizeView(false); observer.disconnect(); document.removeEventListener('phonebox:close-remote-view', closeExpanded); alive = false; stop(); document.removeEventListener('visibilitychange', hide); },

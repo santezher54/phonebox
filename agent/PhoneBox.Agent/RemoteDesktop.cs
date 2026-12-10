@@ -15,8 +15,6 @@ public sealed class RemoteDesktop(ConfigStore config, VirtualMonitorSessions ses
     private string? pictureScreen;
     private long pictureAt;
     private long? pictureGeneration;
-    private JsonElement? inputScreens;
-    private long inputScreensAt;
     private static readonly Lazy<string> Script = new(() =>
     {
         using var stream = AppPaths.Resource("desktop-bridge.py") ?? throw new IOException("Missing desktop helper");
@@ -98,7 +96,7 @@ public sealed class RemoteDesktop(ConfigStore config, VirtualMonitorSessions ses
         try
         {
             var now = Environment.TickCount64;
-            if (picture is null || pictureScreen != screen || pictureQuality != quality || pictureGeneration != generation || now - pictureAt > 80)
+            if (session is null || picture is null || pictureScreen != screen || pictureQuality != quality || pictureGeneration != generation || now - pictureAt > 80)
             {
                 var frame = await Helper(new { action = "frame", screen, quality }, ctx.RequestAborted);
                 picture = Convert.FromBase64String(frame.GetProperty("jpeg").GetString()!);
@@ -144,14 +142,13 @@ public sealed class RemoteDesktop(ConfigStore config, VirtualMonitorSessions ses
             switch (value.Action)
             {
                 case "move": case "click": case "rightclick": case "doubleclick": case "drag":
-                    var now = Environment.TickCount64;
-                    if (inputScreens is null || now - inputScreensAt > 500) {
-                        var state = await Helper(new { action = "status" }, ct);
-                        inputScreens = state.GetProperty("screens").Clone(); inputScreensAt = now;
-                    }
-                    var monitor = inputScreens.Value.EnumerateArray().FirstOrDefault(s => s.GetProperty("id").GetString() == value.Screen);
+                    JsonElement monitor;
                     if (value.Session is not null && sessions.Rectangle(value.Session) is { } rect)
                         monitor = JsonSerializer.SerializeToElement(rect, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                    else {
+                        var state = await Helper(new { action = "status" }, ct);
+                        monitor = state.GetProperty("screens").EnumerateArray().FirstOrDefault(s => s.GetProperty("id").GetString() == value.Screen);
+                    }
                     if (monitor.ValueKind != JsonValueKind.Object) return Results.BadRequest(new { error = "Unknown display" });
                     var x = monitor.GetProperty("x").GetInt32() + (int)Math.Round(value.X!.Value * (monitor.GetProperty("width").GetInt32() - 1));
                     var y = monitor.GetProperty("y").GetInt32() + (int)Math.Round(value.Y!.Value * (monitor.GetProperty("height").GetInt32() - 1));

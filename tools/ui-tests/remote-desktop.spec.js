@@ -1,9 +1,9 @@
 const { test, expect } = require('@playwright/test');
-async function setup(page, share = true, control = true, language = 'en') {
-  await page.addInitScript(({ share, control, language }) => {
+async function setup(page, share = true, control = true, language = 'en', allowVirtualMonitor = false) {
+  await page.addInitScript(({ share, control, language, allowVirtualMonitor }) => {
     localStorage.setItem('pb-demo-config', JSON.stringify({ night: { enabled: false }, rules: [], display: { idleReturnSec: 0, language },
-      pages: [{ id: 'remote', title: 'Remote desktop', widgets: [{ id: 'desktop', type: 'remote-desktop', x: 0, y: 0, w: 12, h: 6, options: { share, control } }] }, { id: 'other', title: 'Other page', widgets: [] }] }));
-  }, { share, control, language });
+      pages: [{ id: 'remote', title: 'Remote desktop', widgets: [{ id: 'desktop', type: 'remote-desktop', x: 0, y: 0, w: 12, h: 6, options: { share, control, allowVirtualMonitor } }] }, { id: 'other', title: 'Other page', widgets: [] }] }));
+  }, { share, control, language, allowVirtualMonitor });
   await page.goto('/panel/');
   await page.evaluate(() => {
     window.desktopRequests = [];
@@ -202,4 +202,47 @@ test('continuous VP8 video decodes through the paired fetch path and stops clean
   await box.getByRole('button',{name:'Stop desktop view',exact:true}).click();
   expect(await page.evaluate(()=>window.videoSignal.aborted)).toBe(true);
   await expect(box.locator('video')).not.toHaveAttribute('src',/blob:/);
+});
+
+
+test('extended sessions bind media and input to their capability and new geometry generation',async ({page})=>{
+  const box=await setup(page,true,true,'en',true);
+  await box.getByRole('combobox',{name:'Monitor mode'}).selectOption('extend');
+  await box.getByRole('button',{name:'Start desktop view',exact:true}).click();
+  await expect.poll(()=>box.locator('.rd-image').evaluate(i=>i.naturalWidth)).toBe(1280);
+  const messages=()=>page.evaluate(()=>window.desktopRequests.filter(r=>r.url.includes('/session')).map(r=>({body:JSON.parse(r.init.body),headers:r.init.headers})));
+  expect((await messages())[0].body).toMatchObject({operation:'open',mode:'extend',width:1280,height:720,refreshHz:60});
+  const media=await page.evaluate(()=>window.desktopRequests.find(r=>r.url.includes('/frame')));
+  expect(media.url).toContain('generation=1');expect(media.url).toContain('screen=Demo%20virtual');
+  expect(media.init.headers['X-PhoneBox-Session']).toHaveLength(64);
+  expect(media.url).not.toContain('a'.repeat(64));
+  await box.getByRole('combobox',{name:'Input mode'}).selectOption('touch');
+  const rect=await box.locator('.rd-stage').boundingBox();await page.mouse.click(rect.x+rect.width/2,rect.y+rect.height/2);
+  await expect.poll(async()=>(await inputs(page)).length).toBe(1);
+  expect((await inputs(page))[0]).toMatchObject({generation:1,seq:1,screen:'Demo virtual'});
+  await box.getByRole('button',{name:'Viewer settings',exact:true}).click();
+  await box.getByRole('combobox',{name:'Monitor resolution'}).selectOption('1920x1080');
+  await box.getByRole('button',{name:'Apply monitor settings',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>window.desktopRequests.some(r=>r.url.includes('/frame')&&r.url.includes('generation=2')))).toBe(true);
+  expect((await messages()).find(m=>m.body.operation==='configure').body).toMatchObject({generation:1,width:1920,height:1080});
+  await box.getByRole('button',{name:'Close settings',exact:true}).click();
+  await box.getByRole('button',{name:'Stop desktop view',exact:true}).click();
+  await expect.poll(async()=>(await messages()).some(m=>m.body.operation==='close')).toBe(true);
+});
+
+test('failed extension never silently captures the primary monitor',async ({page})=>{
+  const box=await setup(page,true,true,'en',true);
+  await page.evaluate(()=>{const previous=window.fetch;window.fetch=(url,init)=>String(url).includes('/desktop/session')?Promise.resolve(new Response(JSON.stringify({error:'monitor_backend_unavailable'}),{status:409,headers:{'Content-Type':'application/json'}})):previous(url,init);});
+  await box.getByRole('combobox',{name:'Monitor mode'}).selectOption('extend');
+  await box.getByRole('button',{name:'Start desktop view',exact:true}).click();
+  await expect(box.locator('.rd-note')).toContainText('backend is unavailable');
+  expect(await page.evaluate(()=>window.desktopRequests.filter(r=>/\/(frame|stream)/.test(r.url)).length)).toBe(0);
+  await expect(box).not.toHaveClass(/rd-connected/);
+});
+
+test('leaving the viewer closes the monitor lease',async ({page})=>{
+  const box=await start(page);await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'2 · Other page',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>window.desktopRequests.some(r=>r.url.includes('/session')&&JSON.parse(r.init.body).operation==='close'))).toBe(true);
+  await expect(box).not.toHaveClass(/rd-connected/);
 });
