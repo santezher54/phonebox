@@ -55,3 +55,17 @@ The original PhoneBox app cannot install a Custom APK over itself; its package
 is different. Do not mix official and custom APKs or use the official app's USB
 installer for custom builds. The desktop service remains manual-start on this
 laptop, as requested; it must be running to deliver update notifications.
+
+## Pairing QR codes
+
+The custom agent opens `https://santezher54.github.io/phonebox/pair/`, with pairing
+details in the URL fragment only. This project's published pairing page pins
+Android intents to `net.oxog.phonebox.deskpanel.custom`; it never offers an
+ambiguous `phonebox://` fallback that could open the official app. Use Chrome
+on Android if a browser does not support intent links. PhoneBox Custom 0.11.1
+already accepts the resulting link; this fix does not need a new phone APK.
+
+After updating the desktop agent, close any old QR dialog, refresh settings and
+generate a new QR. Old QR codes point at the upstream page and expire anyway.
+The **PhoneBox Custom Linux agent** workflow tests pairing and produces the
+desktop binary when the agent needs to be updated independently of the APK.
